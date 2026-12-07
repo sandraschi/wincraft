@@ -12,3 +12,7 @@ Thumbs.db
 exports/
 .env.example
 !exports/.gitkeep
+
+# editor and agent backup files
+*.bak-*
+*.bak_*
