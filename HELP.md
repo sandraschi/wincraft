@@ -77,6 +77,10 @@ Configure in Claude Desktop (`claude_desktop_config.json`) or Antigravity:
 - **Interactive D3 Treemap**: Click **Open Interactive D3 in Browser** on Page 10 to inspect an interactive zoomable D3 sunburst/treemap in your default web browser.
 - **Card Action Pills**: On Page 1 (**Host & Disks**), click the quick action pills on any drive card to jump directly to FileOps browse, large files, or duplicate scans for that volume.
 - **Reset Zoom**: Press `Ctrl+1` or click the zoom percentage badge in the top bar to instantly reset UI zoom to 100%.
+- **Export before you clean**: `wincraft disk-list --export exports\disks.csv` keeps a record of
+  disk usage to compare after a clean-up.
+- **Backups are automatic**: file writes leave a timestamped `.bak`, registry changes a `.reg`
+  under `%LOCALAPPDATA%\wincraft\backups\`; that is where to look when something must go back.
 
 ---
 
