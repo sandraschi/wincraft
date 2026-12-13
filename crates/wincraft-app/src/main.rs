@@ -274,8 +274,14 @@ impl Default for WinCraftApp {
             page_num: 1,
             page_size: 25,
             arm_confirm: false,
-            export_dir: PathBuf::from(r"D:\Dev\repos\wincraft\exports"),
-            brochure_dir: PathBuf::from(r"D:\Dev\repos\wincraft\docs\brochure"),
+            export_dir: std::env::var_os("LOCALAPPDATA")
+                .map_or_else(std::env::temp_dir, PathBuf::from)
+                .join("wincraft")
+                .join("exports"),
+            brochure_dir: std::env::var_os("LOCALAPPDATA")
+                .map_or_else(std::env::temp_dir, PathBuf::from)
+                .join("wincraft")
+                .join("brochure"),
             status_json,
             doctor_json,
             procs_json,
@@ -294,9 +300,13 @@ impl Default for WinCraftApp {
             cpu_filter: String::new(),
             min_cpu_sec: 30.0,
             min_cpu_pct: 5.0,
-            target_path: r"D:\Dev\repos\wincraft".to_string(),
+            target_path: std::env::current_dir()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
             grep_query: "WinCraft".to_string(),
-            lock_path: r"D:\Dev\repos\wincraft\Cargo.toml".to_string(),
+            lock_path: std::env::current_dir()
+                .map(|p| p.join("Cargo.toml").display().to_string())
+                .unwrap_or_default(),
             svc_filter: String::new(),
             reg_key: r"HKCU\Environment".to_string(),
             last_message:

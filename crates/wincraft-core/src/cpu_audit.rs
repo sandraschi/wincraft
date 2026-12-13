@@ -645,7 +645,7 @@ mod tests {
         let custom = HashSet::new();
         let (status, _) = classify_process(
             "antigravity.exe",
-            r"C:\Users\sandr\AppData\Local\Programs\Antigravity\antigravity.exe",
+            r"C:\Users\demo\AppData\Local\Programs\Antigravity\antigravity.exe",
             500.0,
             12.0,
             30.0,

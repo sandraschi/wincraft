@@ -57,13 +57,10 @@ impl Default for ExecOptions {
         let backup_dir = std::env::var("LOCALAPPDATA")
             .map(|p| PathBuf::from(p).join("wincraft").join("backups"))
             .unwrap_or_else(|_| std::env::temp_dir().join("wincraft_backups"));
-        let default_ports_doc =
-            PathBuf::from(r"D:\Dev\repos\mcp-central-docs\operations\WEBAPP_PORTS.md");
-        let ports_doc = if default_ports_doc.is_file() {
-            Some(default_ports_doc)
-        } else {
-            None
-        };
+        // Optional port registry document; set WINCRAFT_PORTS_DOC to enable it.
+        let ports_doc = std::env::var_os("WINCRAFT_PORTS_DOC")
+            .map(PathBuf::from)
+            .filter(|p| p.is_file());
         Self {
             read_only: std::env::var("WINCRAFT_READ_ONLY")
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
