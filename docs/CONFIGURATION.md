@@ -30,6 +30,14 @@ Global flags on every verb:
 
 Mutating verbs take `--confirm`; without it they return a structured refusal rather than acting.
 
+### Shell and file-metadata verbs
+
+| Verb | Options | Notes |
+|---|---|---|
+| `shell` | `--shell powershell\|cmd` (default `powershell`), `--command TEXT`, `--cwd PATH`, `--timeout SECONDS` (1-300, default 30), `--max-output CHARS` (default 10000), `--stdin TEXT`, `--confirm` | Runs through `win_shell_powershell` / `win_shell_cmd`. Refused when `--read-only` or without `--confirm`. Timeout kills the process and reports `timed_out: true`. Output is UTF-8 (PowerShell forces UTF-8 streams) truncated at `--max-output` characters with `[OUTPUT TRUNCATED]`. |
+| `fs-attributes` | `--path PATH`, optional repeated `--set NAME=true\|false` (`readonly`, `hidden`, `system`, `archive`, `temporary`, `offline`, `encrypted`), `--confirm` | Without `--set` it reads attributes; with `--set` it applies only the named changes and requires `--confirm`. |
+| `fs-dates` | `--path PATH`, optional `--created T`, `--modified T`, `--accessed T`, `--confirm` | Without timestamps it reads created/modified/accessed (RFC 3339 UTC). With timestamps it sets them; values are RFC 3339 (`2026-12-17T01:00:00Z`) or naive `YYYY-MM-DD HH:MM:SS` read as local time. Setting requires `--confirm`. |
+
 ## Desktop window flags (`wincraft-app`)
 
 | Flag | Effect |

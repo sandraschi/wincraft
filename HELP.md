@@ -34,7 +34,7 @@
 - Global `Ctrl+Wheel` UI zoom (0.6x to 2.5x) and high-contrast Slate-950 dark theme.
 
 ### Command-Line Interface (CLI)
-Run any of the 31 verbs directly with structured formatting:
+Run any of the verbs directly with structured formatting:
 ```powershell
 # Status overview in default Cards format
 cargo run -p wincraft-mcp --bin wincraft -- status
@@ -50,10 +50,17 @@ cargo run -p wincraft-mcp --bin wincraft -- lock-inspect --path D:\Dev\repos\win
 
 # Fast MFT search for files larger than 1 GB
 cargo run -p wincraft-mcp --bin wincraft -- mft-search --drive C:\ --filter *.iso --min-size-mb 1000
+
+# Run a shell command (requires --confirm; PowerShell by default, or --shell cmd)
+cargo run -p wincraft-mcp --bin wincraft -- shell --shell cmd --command "echo hi" --confirm
+
+# Read or set file attributes and timestamps
+cargo run -p wincraft-mcp --bin wincraft -- fs-attributes --path README.md
+cargo run -p wincraft-mcp --bin wincraft -- fs-dates --path README.md --modified "2026-01-02T03:04:05Z" --confirm
 ```
 
 ### Model Context Protocol (MCP) Server
-WinCraft exposes 31 native tools over `stdio` for agent integration:
+WinCraft exposes 37 native tools over `stdio` for agent integration:
 ```powershell
 cargo run -p wincraft-mcp --bin wincraft -- mcp
 ```

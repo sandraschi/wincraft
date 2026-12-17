@@ -152,6 +152,30 @@
     {
       "name": "win_treemap",
       "description": "Generate self-contained interactive D3.js hierarchical cushion treemap HTML."
+    },
+    {
+      "name": "win_shell_powershell",
+      "description": "Run a PowerShell command (working directory, timeout 1-300 s, stdin, truncated stdout/stderr, exit code). Requires confirm=true."
+    },
+    {
+      "name": "win_shell_cmd",
+      "description": "Run a cmd.exe command (working directory, timeout 1-300 s, stdin, truncated stdout/stderr, exit code). Requires confirm=true."
+    },
+    {
+      "name": "win_fs_get_attributes",
+      "description": "Read NTFS attributes (readonly, hidden, system, archive, temporary, offline, encrypted) plus type and size of a file or directory."
+    },
+    {
+      "name": "win_fs_set_attributes",
+      "description": "Set named NTFS attributes (true sets, false clears; unnamed attributes are preserved). Requires confirm=true."
+    },
+    {
+      "name": "win_fs_get_dates",
+      "description": "Read created, modified and accessed timestamps (RFC 3339 UTC) of a file or directory."
+    },
+    {
+      "name": "win_fs_set_dates",
+      "description": "Set created, modified and/or accessed timestamps (RFC 3339 or 'YYYY-MM-DD HH:MM:SS' local). Requires confirm=true."
     }
   ]
 }

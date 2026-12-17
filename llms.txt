@@ -2,8 +2,8 @@
 
 WinCraft is a Pure-Rust ArtCraft 3-tier Windows operations workspace:
 - L1 wincraft-core: Command bus, dispatch, MCP tool mapping (mcp_tools.rs), fileops, sysadmin, locks, MFT (wiztree), export.
-- L2 wincraft-mcp: `wincraft` CLI (31 verbs) + `wincraft mcp` stdio JSON-RPC server (31 tools, win_* names).
-- L3 wincraft-app: egui desktop window on the craft-biz-ui suite shell (SuiteApp), 11 pages, welcome overlay, Settings page, COVERAGE table.
+- L2 wincraft-mcp: `wincraft` CLI + `wincraft mcp` stdio JSON-RPC server (37 tools, win_* names).
+- L3 wincraft-app: egui desktop window on the craft-biz-ui suite shell (SuiteApp), 12 pages (incl. Shell Console and Settings), welcome overlay, COVERAGE table.
 
 Read these first:
 - HELP.md (7-section operator guide, also embedded in the app Help Center)
@@ -17,6 +17,7 @@ Read these first:
 Source entry points:
 - crates/wincraft-core/src/lib.rs (Command, dispatch, tools_catalog)
 - crates/wincraft-core/src/mcp_tools.rs (parse_mcp_tool_call, tools_json)
+- crates/wincraft-core/src/shell.rs (win_shell_powershell / win_shell_cmd), filemeta.rs (win_fs_get/set_attributes, win_fs_get/set_dates)
 - crates/wincraft-mcp/src/main.rs (CLI + MCP stdio)
 - crates/wincraft-app/src/lib.rs (WinCraftApp, SuiteApp impl, pages, COVERAGE)
 - crates/wincraft-app/src/main.rs (main_with entry), src/welcome.rs

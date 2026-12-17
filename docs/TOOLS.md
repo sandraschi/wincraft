@@ -1,4 +1,4 @@
-# WinCraft — Tools Reference (26 Tools)
+# WinCraft — Tools Reference (37 Tools)
 
 Every tool is available over stdio MCP (`win_<name>` or `win.<name>`) and via the `wincraft` CLI (`wincraft <kebab-verb>`).
 
@@ -43,3 +43,14 @@ Every tool is available over stdio MCP (`win_<name>` or `win.<name>`) and via th
 | `win_reg_read` | `reg-read` | `sysadmin` | Yes | No | Read values and subkeys from a Registry key. |
 | `win_reg_write` | `reg-write` | `sysadmin` | **No** | **Yes** | Write an `HKCU` Registry value after exporting a `.reg` backup (`confirm=true`). |
 | `win_event_tail` | `event-tail` | `sysadmin` | Yes | No | Tail recent critical/error/warning events from Windows Event Logs. |
+| `win_cpu_audit` | `cpu-audit` | `system` | Yes | No | Audit CPU hoggers by cumulative CPU seconds and instantaneous percent. |
+| `win_thermal_status` | `thermal` | `system` | Yes | No | Host CPU and thermal readings. |
+| `win_mft_search` | `mft-search` | `storage` | Yes | No | Sub-second NTFS MFT wildcard file search (`--pattern`, `--path`, `--all`, `--limit`). |
+| `win_disk_usage` | `disk-usage` | `storage` | Yes | No | MFT-based disk space consumption and extension summary (`--path`, `--top`). |
+| `win_treemap` | `treemap` | `storage` | Yes | No | Self-contained interactive D3 cushion treemap HTML (`--path`, `--out`). |
+| `win_shell_powershell` | `shell --shell powershell` | `shell` | **No** | **Yes** | Run a PowerShell command (`--command`, `--cwd`, `--timeout` 1-300 s, `--max-output`, `--stdin`, `confirm=true`). Returns stdout, stderr, exit_code, timed_out, execution_time_ms, truncated. |
+| `win_shell_cmd` | `shell --shell cmd` | `shell` | **No** | **Yes** | Run a cmd.exe command with the same options and result shape. |
+| `win_fs_get_attributes` | `fs-attributes --path P` | `files` | Yes | No | Read NTFS attributes (readonly, hidden, system, archive, temporary, offline, encrypted) plus type/size. |
+| `win_fs_set_attributes` | `fs-attributes --path P --set NAME=true|false` | `files` | **No** | **Yes** | Set named attributes, preserve the rest (`confirm=true`). |
+| `win_fs_get_dates` | `fs-dates --path P` | `files` | Yes | No | Read created/modified/accessed timestamps (RFC 3339 UTC). |
+| `win_fs_set_dates` | `fs-dates --path P --modified T` | `files` | **No** | **Yes** | Set any of created/modified/accessed (RFC 3339 or `YYYY-MM-DD HH:MM:SS` local), `confirm=true`. |

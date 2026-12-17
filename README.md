@@ -19,6 +19,8 @@ The desktop window runs on the shared `craft-biz-ui` suite shell (nav rail, skin
 
 ![WinCraft Settings view](docs/screenshots/wincraft-settings.png)
 
+![WinCraft Shell Console page](docs/screenshots/wincraft-shell.png)
+
 ## Docs
 
 - [`HELP.md`](HELP.md) -- the seven-section operator guide embedded in the in-app Help Center
@@ -78,7 +80,7 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 - **Pagination:** Configurable page size (`10`, `25`, `50`, `100` in UI; `--page <N> --page-size <N>` in CLI) with `<< First`, `< Prev`, `Page X / Y`, `Next >`, `Last >>`.
 - **Export (`CSV`, `MD`, `TXT`, `JSON`):** One-click export buttons in `wincraft-app` (`exports/<dataset>_<timestamp>.<ext>`) and `--export <path>` on any CLI verb.
 
-## 31 MCP Tools (`wincraft mcp` on stdio)
+## 37 MCP Tools (`wincraft mcp` on stdio)
 
 | Domain | Tools |
 |---|---|
@@ -89,14 +91,18 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 | **File-Lock Inspector** | `win_lock_inspect` (native Win32 Restart Manager `rstrtmgr.dll` FFI) |
 | **High-Speed FileOps** | `win_fs_list`, `win_fs_du`, `win_fs_large`, `win_fs_dups` (3-stage streaming SHA-256), `win_fs_hash`, `win_fs_grep`, `win_fs_backup_write` (mandatory `.bak`), `win_fs_undo_backup`, `win_fs_archive_inspect`, `win_fs_archive_create` |
 | **SysAdmin & Registry** | `win_svc_list`, `win_svc_control` (NSSM-safe `sc.exe`), `win_startup_list`, `win_task_list`, `win_reg_read`, `win_reg_write` (auto `.reg` backup), `win_event_tail` |
+| **Shell** | `win_shell_powershell`, `win_shell_cmd` (working directory, timeout 1-300 s, stdin, stdout/stderr capture, truncation, exit code; `confirm=true`) |
+| **File Metadata** | `win_fs_get_attributes` / `win_fs_set_attributes` (readonly, hidden, system, archive, temporary, offline, encrypted), `win_fs_get_dates` / `win_fs_set_dates` (created, modified, accessed as RFC 3339 UTC) |
 
 ## Feature matrix
 
 | Area | Status | Notes |
 |---|---|---|
-| CLI (`wincraft` 31 verbs, Cards/List/JSON, filter/sort/page/export) | Implemented | `cargo run -p wincraft-mcp --bin wincraft -- --help` |
-| MCP stdio (`wincraft mcp`, 31 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
-| L3 egui 11-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: nav rail with Sidebar / Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, MFT Treemap (Page 10); every MCP tool mapped in `COVERAGE` (tested) |
+| CLI (`wincraft` verbs for every tool, Cards/List/JSON, filter/sort/page/export) | Implemented | `cargo run -p wincraft-mcp --bin wincraft -- --help` |
+| MCP stdio (`wincraft mcp`, 37 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
+| Shell console (`win_shell_powershell`, `win_shell_cmd`) | Implemented | Page 11 Shell Console (PowerShell or cmd, working dir, timeout 1-300 s, Run locked until Confirm is armed), CLI `wincraft shell --shell powershell|cmd --command ... --confirm`, timeout kill, truncated stdout/stderr, exit code |
+| File metadata (`win_fs_get/set_attributes`, `win_fs_get/set_dates`) | Implemented | Win32 attributes and created/modified/accessed timestamps (RFC 3339), CLI `fs-attributes` / `fs-dates`, mutating forms confirm-gated; UI via Ctrl+K palette forms |
+| L3 egui 12-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: nav rail with Sidebar / Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, MFT Treemap (Page 10), Shell Console (Page 11); every MCP tool mapped in `COVERAGE` (tested) |
 | Welcome overlay + Settings view | Implemented | First-run welcome (3 starter actions, persisted startup preference in `welcome.json`); Page 11 Settings (safety toggles, default view, folders, LLM/MCP facts, startup) is the Edit > Preferences target |
 | App language (DE/EN) | Partial | Suite chrome and WinCraft nav, menus, top bar, settings, welcome are German/English; the 7-locale `craft-i18n` TSV catalogs (`i18n/*.tsv`, craft-gates `i18n`) are not cut yet - remaining view body labels are English |
 | CPU audit + thermals | Implemented | v0.2.0: `win_cpu_audit`, `win_thermal_status`, Page 3 |
