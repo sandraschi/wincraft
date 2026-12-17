@@ -1,0 +1,83 @@
+# WinCraft Architecture
+
+WinCraft is a Pure-Rust ArtCraft 3-tier workspace. Every operation is a `wincraft_core::Command`;
+the CLI, the MCP server and the desktop window all route through `wincraft_core::dispatch`.
+
+## Crates
+
+| Crate | Layer | Owns |
+|---|---|---|
+| `crates/wincraft-core` | L1 | `Command` enum, `dispatch(cmd, opts)`, `ExecOptions` (read-only, confirmation, confinement root), tool catalog (`tools_catalog`, `mcp_tools::tools_json`, `mcp_tools::parse_mcp_tool_call`), tabular export engine (`export.rs`), and the domain modules below. No egui, no clap, no ports. |
+| `crates/wincraft-mcp` | L2 | `wincraft` binary: clap CLI (31 verbs, Cards/List/JSON/CSV/MD/TXT, filter/sort/page/export) and `wincraft mcp` stdio JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `resources/list`). |
+| `crates/wincraft-app` | L3 | `wincraft-app` binary + `wincraft_app` library: the desktop window on `craft_biz_ui::app::Shell` (`impl SuiteApp for WinCraftApp`), the 11 workspace pages, welcome overlay (`welcome.rs`), and the `COVERAGE` table mapping all 31 MCP tools to window places. |
+| `crates/cushion-treemap` | lib | Squarified hierarchical cushion treemap layout engine, shared with the MFT treemap page. |
+
+## Core modules (`wincraft-core/src`)
+
+- `lib.rs` -- `Command`, `ExecOptions`, `dispatch`, `tools_catalog`, `WinError`.
+- `mcp_tools.rs` -- MCP tool name/argument mapping (`parse_mcp_tool_call`, long and short aliases such as `win_fs_list` / `fs_list`) and the public tool schema (`tools_json`). Shared by L2 and L3 so the surfaces cannot drift.
+- `fileops.rs` -- `fs_list`, `fs_du`, `fs_large`, `fs_dups` (3-stage streaming SHA-256), `fs_hash`, `fs_grep`, `fs_backup_write` (LF-normalised, mandatory `.bak`), `fs_undo_backup`, `fs_archive_inspect`, `fs_archive_create`.
+- `sysadmin.rs` -- service list/control (NSSM-safe `sc.exe`), startup items, scheduled tasks, registry read/write (`.reg` backup), event log tail, environment audit.
+- `proc_ports.rs` -- process list and TCP/UDP port map correlated with the fleet `WEBAPP_PORTS.md` when `WINCRAFT_PORTS_DOC` points at it.
+- `locks.rs` -- Windows Restart Manager (`rstrtmgr.dll`) file-lock inspector.
+- `cpu_audit.rs` -- CPU hogger audit and thermal readings.
+- `wiztree/` -- vendored NTFS MFT reader (direct MFT scan with a PowerShell fallback), disk usage summaries, D3 treemap HTML.
+- `hash.rs` -- streaming hash helpers.
+- `export.rs` -- `OutputFormat` (`Cards` default), `payload_to_tabular`, `filter_sort_paginate`, `render_tabular`.
+
+## Data flow
+
+```
+CLI verb / MCP tool / window action
+        -> wincraft_core::mcp_tools::parse_mcp_tool_call (MCP and window)
+        -> wincraft_core::Command
+        -> wincraft_core::dispatch(&cmd, &ExecOptions)
+        -> serde_json::Value payload
+        -> render (Cards / List / JSON) or export (CSV / MD / TXT / JSON)
+```
+
+Mutations require `confirm: true` at the command level; `--read-only` / `WINCRAFT_READ_ONLY=1`
+rejects them before dispatch; `--root` confines filesystem, lock and archive paths.
+
+## Desktop window (L3)
+
+`wincraft-app` implements `craft_biz_ui::app::SuiteApp` and runs inside `craft_biz_ui::app::Shell`.
+The shell supplies: navigation rail with Sidebar / Button bar / None modes, skins and Dark/Light,
+language switch, top bar (search, view modes, theme, palette, signals), menu bar (`File`, `Edit`,
+`View`, app middle menus `Commands` and `Safety`, `Window`, `Help`), tabbed Help Center built from
+the embedded `HELP.md` plus `docs/*.md`, Ctrl+K command palette with forms generated from the MCP
+tool schema, shared chat dock, Ctrl+wheel zoom and `ui.json` persistence.
+
+The app supplies, through `SuiteApp`:
+
+- `tools()` -> `wincraft_core::mcp_tools::tools_json()` (31 tools).
+- `call(tool, args)` -> `parse_mcp_tool_call` -> `dispatch` (same path as CLI and MCP).
+- `nav()` -> the 11 pages: Host & Disks, Processes & Ports, CPU Audit & Thermals, RAM Weeder,
+  High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry,
+  Doctor Tools & Brochure, MFT Cushion Treemap, Settings.
+- `view()` -> `render_active_page` (Cards default, List, JSON; filter/sort/pagination/export per
+  dataset; quick actions call `Commands` directly) plus the welcome overlay on first run.
+- `menus()` / `menu_action()` -> WinCraft-specific File, Export, Commands, Safety and help items.
+- `docs()`, `info()`, `help_md()` -> Help Center content and About facts.
+- `preferences_view()` -> the Settings page (view 10).
+- `chat() == true` -> the shared chat dock; LLM provider settings are the shell's
+  Window > LLM & Settings panel.
+
+`COVERAGE` lists a window location for every one of the 31 tools; the test
+`every_mcp_tool_has_a_window_entry` fails when a tool has no entry or an entry names a tool that
+no longer exists.
+
+## Storage locations
+
+All runtime state lives under `%LOCALAPPDATA%\wincraft\`:
+
+| Path | What |
+|---|---|
+| `ui.json` | Suite shell settings (dark/light, skin, zoom, language, layout, recent) |
+| `welcome.json` | Welcome overlay preference (`show_on_startup`) |
+| `exports/` | CSV/MD/TXT/JSON exports from the window |
+| `brochure/` | Where the brochure openers look for the PDF/EPUB/HTML copies |
+| `backups/` | Timestamped `.bak` copies from `fs_backup_write` and `.reg` snapshots from `reg_write` |
+
+The app crate writes nothing else; exports and backups go through `ExecOptions` confinement where
+a root is set.

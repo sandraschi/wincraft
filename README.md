@@ -9,6 +9,25 @@ Pure-Rust Windows host, RAM Weeder, Restart Manager file-lock inspector, high-sp
 
 Subsumes `windows-operations-mcp`, `system-admin-mcp` (RAM Weeder), `sysinternals-mcp`, `filesystem-mcp`, `winrar-mcp`, the retired Python `filecraft` scaffold, and the vendored WizTree NTFS MFT engine (`wiztree`) for sub-second search and hierarchical enveloping cushion treemaps into one zero-tax ArtCraft 3-tier workspace (`wincraft-core`, `wincraft-mcp`, `wincraft-app`).
 
+## Preview
+
+The desktop window runs on the shared `craft-biz-ui` suite shell (nav rail, skins, menu bar, Help Center, command palette, chat dock, zoom, persisted settings):
+
+![WinCraft first-run welcome overlay](docs/screenshots/wincraft-welcome.png)
+
+![WinCraft dashboard on the suite shell](docs/screenshots/wincraft-dashboard.png)
+
+![WinCraft Settings view](docs/screenshots/wincraft-settings.png)
+
+## Docs
+
+- [`HELP.md`](HELP.md) -- the seven-section operator guide embedded in the in-app Help Center
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) -- crates, the dispatch bus and the suite shell frame
+- [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) -- environment variables, settings files, backups
+- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) -- toolchain, gates and the shell dependency pins
+- [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) -- known failure modes and fixes
+- [`docs/TOOLS.md`](docs/TOOLS.md), [`docs/PRD.md`](docs/PRD.md), [`docs/TIERED_PLAN.md`](docs/TIERED_PLAN.md), [`docs/SAFETY.md`](docs/SAFETY.md)
+
 ## Install
 
 Tell Claude, Cursor, Antigravity, or OpenCode: **Install wincraft from github sandraschi.**
@@ -43,7 +62,11 @@ cargo run -p wincraft-mcp --bin wincraft -- thermal
 cargo run -p wincraft-mcp --bin wincraft -- weeder-scan
 cargo run -p wincraft-mcp --bin wincraft -- port-map
 cargo run -p wincraft-app
+cargo run -p wincraft-app -- --smoke
+cargo run -p wincraft-app -- --screenshot docs\screenshots\wincraft-dashboard.png --view 0 --size 1440x900
 ```
+
+`wincraft-app` accepts the suite shell flags: `--view N`, `--skin NAME`, `--dark` / `--light`, `--lang de|en`, `--zoom F`, `--size WxH`, `--open-help TAB`, `--chat`, `--screenshot PATH`, `--smoke`.
 
 ## Output Modes, Pagination, Sorting, Filtering & Export
 
@@ -73,11 +96,13 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 |---|---|---|
 | CLI (`wincraft` 31 verbs, Cards/List/JSON, filter/sort/page/export) | Implemented | `cargo run -p wincraft-mcp --bin wincraft -- --help` |
 | MCP stdio (`wincraft mcp`, 31 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
-| L3 egui 10-page workstation | Implemented | Craft standard top menu bar (`File`, `Edit`, `View`, `Commands`, `Window`, `Help`), Command Palette (`Ctrl+K`), Cards default, List/JSON, MFT Treemap (Page 10) with Relaunch as Admin |
+| L3 egui 11-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: nav rail with Sidebar / Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, MFT Treemap (Page 10); every MCP tool mapped in `COVERAGE` (tested) |
+| Welcome overlay + Settings view | Implemented | First-run welcome (3 starter actions, persisted startup preference in `welcome.json`); Page 11 Settings (safety toggles, default view, folders, LLM/MCP facts, startup) is the Edit > Preferences target |
+| App language (DE/EN) | Partial | Suite chrome and WinCraft nav, menus, top bar, settings, welcome are German/English; the 7-locale `craft-i18n` TSV catalogs (`i18n/*.tsv`, craft-gates `i18n`) are not cut yet - remaining view body labels are English |
 | CPU audit + thermals | Implemented | v0.2.0: `win_cpu_audit`, `win_thermal_status`, Page 3 |
 | MFT Treemap & Fast Search | Implemented | Sub-second MFT search, hierarchical enveloping cushion treemap with breadcrumb drill-down |
 | FileOps LF writes + `.bak` | Implemented | `fs_backup_write` LF-normalized, mandatory `.bak` |
-| Light theme contrast + Ctrl+wheel zoom | Implemented | Vector Sun/Moon toggle, Ctrl+Wheel zoom factor clamp (0.6x to 2.5x) |
+| Light theme contrast + Ctrl+wheel zoom | Implemented | Suite shell themes are contrast-tested in `craft-biz-ui`; Cards palette follows the active light/dark theme; zoom 0.6x to 2.5x |
 | NSIS installer + portable exes | Partial | `scripts/release.ps1` stages `dist/`; no tag published yet |
 
 ## Safety Invariants

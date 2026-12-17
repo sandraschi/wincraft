@@ -1,0 +1,29 @@
+# WinCraft - LLM agent entry point
+
+WinCraft is a Pure-Rust ArtCraft 3-tier Windows operations workspace:
+- L1 wincraft-core: Command bus, dispatch, MCP tool mapping (mcp_tools.rs), fileops, sysadmin, locks, MFT (wiztree), export.
+- L2 wincraft-mcp: `wincraft` CLI (31 verbs) + `wincraft mcp` stdio JSON-RPC server (31 tools, win_* names).
+- L3 wincraft-app: egui desktop window on the craft-biz-ui suite shell (SuiteApp), 11 pages, welcome overlay, Settings page, COVERAGE table.
+
+Read these first:
+- HELP.md (7-section operator guide, also embedded in the app Help Center)
+- docs/ARCHITECTURE.md (crates, data flow, SuiteApp frame, storage paths)
+- docs/TOOLS.md (MCP tools and CLI verbs), docs/PRD.md, docs/TIERED_PLAN.md, docs/SAFETY.md
+- docs/CONFIGURATION.md (env vars, CLI and window flags, settings files)
+- docs/DEVELOPMENT.md (toolchain, gates, shell dependency pins, adding a tool)
+- docs/TROUBLESHOOTING.md (known failure modes)
+- mcp-central-docs/projects/wincraft/HANDOVER_2026-12-16_2300_opencode_wincraft-holdall-merge.md (merge plan for fileops + winops + FAR features)
+
+Source entry points:
+- crates/wincraft-core/src/lib.rs (Command, dispatch, tools_catalog)
+- crates/wincraft-core/src/mcp_tools.rs (parse_mcp_tool_call, tools_json)
+- crates/wincraft-mcp/src/main.rs (CLI + MCP stdio)
+- crates/wincraft-app/src/lib.rs (WinCraftApp, SuiteApp impl, pages, COVERAGE)
+- crates/wincraft-app/src/main.rs (main_with entry), src/welcome.rs
+
+Commands:
+- cargo clippy --workspace --all-targets -- -D warnings
+- cargo test --workspace
+- cargo run -p wincraft-mcp --bin wincraft -- --smoke
+- cargo run -p wincraft-app -- --smoke    (status JSON + de/en menu parity + tofu guard)
+- cargo run -p wincraft-app -- --screenshot out.png --size 1440x900
