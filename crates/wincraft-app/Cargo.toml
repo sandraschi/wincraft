@@ -3,7 +3,11 @@ name = "wincraft-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "L3 native egui desktop workstation for WinCraft"
+description = "L3 native egui desktop workstation for WinCraft on the craft-biz-ui suite shell"
+
+[lib]
+name = "wincraft_app"
+path = "src/lib.rs"
 
 [[bin]]
 name = "wincraft-app"
@@ -11,6 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 wincraft-core = { path = "../wincraft-core" }
+craft-biz = { workspace = true }
+craft-biz-ui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 eframe = { workspace = true }

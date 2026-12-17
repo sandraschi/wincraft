@@ -8,6 +8,7 @@ pub mod export;
 pub mod fileops;
 pub mod hash;
 pub mod locks;
+pub mod mcp_tools;
 pub mod proc_ports;
 pub mod sysadmin;
 pub mod wiztree;

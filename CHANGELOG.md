@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- wincraft-app now runs on the shared craft-biz-ui suite shell (`craft_biz_ui::app::Shell`): nav rail with sidebar/button-bar switch, skins, i18n chrome, top bar, menu bar, tabbed Help Center (embedded HELP.md + docs), command palette, shared chat dock, zoom and persisted settings replace the app's hand-rolled chrome. The app implements `SuiteApp` (tools, call, nav, view, menus, docs, info).
+- MCP tool name/argument parsing and the public tool schema moved into `wincraft_core::mcp_tools` (`parse_mcp_tool_call`, `tools_json`) so CLI, MCP server and desktop window share one mapping.
+
 ## [0.3.0] - 2026-11-26
 
 First tagged release (no prior tags; workspace version 0.1.0 covered
