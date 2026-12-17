@@ -76,11 +76,12 @@ enum Page {
     StartupAndRegistry,
     DoctorAndHelp,
     DiskTreemap,
+    ShellConsole,
     Settings,
 }
 
 impl Page {
-    pub const fn all() -> [Page; 11] {
+    pub const fn all() -> [Page; 12] {
         [
             Page::Dashboard,
             Page::ProcsAndPorts,
@@ -92,6 +93,7 @@ impl Page {
             Page::StartupAndRegistry,
             Page::DoctorAndHelp,
             Page::DiskTreemap,
+            Page::ShellConsole,
             Page::Settings,
         ]
     }
@@ -108,6 +110,7 @@ impl Page {
             Page::StartupAndRegistry => "Startup & Registry",
             Page::DoctorAndHelp => "Doctor, Tools & Brochure",
             Page::DiskTreemap => "MFT Cushion Treemap",
+            Page::ShellConsole => "Shell Console",
             Page::Settings => "Settings",
         }
     }
@@ -124,6 +127,7 @@ impl Page {
             Page::StartupAndRegistry => "Autostart & Registry",
             Page::DoctorAndHelp => "Doctor, Tools & Broschüre",
             Page::DiskTreemap => "MFT-Cushion-Treemap",
+            Page::ShellConsole => "Shell-Konsole",
             Page::Settings => "Einstellungen",
         }
     }
@@ -141,6 +145,7 @@ impl Page {
             Page::StartupAndRegistry => "\u{21BB}",
             Page::DoctorAndHelp => "\u{2709}",
             Page::DiskTreemap => "\u{25A6}",
+            Page::ShellConsole => "\u{25B6}",
             Page::Settings => "\u{2699}",
         }
     }
@@ -295,6 +300,18 @@ pub const COVERAGE: &[(&str, &str)] = &[
         "win_treemap",
         "MFT Cushion Treemap (Open Treemap in Browser)",
     ),
+    ("win_shell_powershell", "Shell Console page (confirm gate)"),
+    ("win_shell_cmd", "Shell Console page (confirm gate)"),
+    ("win_fs_get_attributes", "Ctrl+K command palette form"),
+    (
+        "win_fs_set_attributes",
+        "Ctrl+K command palette form (confirm gate)",
+    ),
+    ("win_fs_get_dates", "Ctrl+K command palette form"),
+    (
+        "win_fs_set_dates",
+        "Ctrl+K command palette form (confirm gate)",
+    ),
 ];
 
 #[derive(Debug, Clone)]
@@ -317,6 +334,11 @@ pub struct WinCraftApp {
     bus: Bus,
     lang_de: bool,
     welcome: WelcomeState,
+    shell_kind: String,
+    shell_command: String,
+    shell_cwd: String,
+    shell_timeout: u64,
+    shell_output: Option<Value>,
     view_mode: OutputFormat,
     table_filter: String,
     sort_col: usize,
@@ -379,6 +401,13 @@ impl Default for WinCraftApp {
             bus: Bus::new(Bus::default_root()),
             lang_de: false,
             welcome: WelcomeState::load(default_state_dir().join("welcome.json")),
+            shell_kind: "powershell".to_string(),
+            shell_command: "Get-Date -Format o".to_string(),
+            shell_cwd: std::env::current_dir()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+            shell_timeout: 30,
+            shell_output: None,
             view_mode: OutputFormat::Cards,
             table_filter: String::new(),
             sort_col: 0,
@@ -701,8 +730,12 @@ impl WinCraftApp {
                 Ok(json!({ "page": 10 }))
             }
             "view_page_11" => {
-                self.goto_page(Page::Settings);
+                self.goto_page(Page::ShellConsole);
                 Ok(json!({ "page": 11 }))
+            }
+            "view_page_12" => {
+                self.goto_page(Page::Settings);
+                Ok(json!({ "page": 12 }))
             }
             "view_zoom_in" => Ok(json!({ "zoom": "in" })),
             "view_zoom_out" => Ok(json!({ "zoom": "out" })),
@@ -833,6 +866,7 @@ impl WinCraftApp {
             ),
             Page::DoctorAndHelp => ("tools", Some(json!({ "tools": tools_catalog() }))),
             Page::DiskTreemap => ("treemap", None),
+            Page::ShellConsole => ("shell", self.shell_output.as_ref().cloned()),
             Page::Settings => ("settings", None),
         };
 
@@ -2102,6 +2136,182 @@ impl WinCraftApp {
 }
 
 impl WinCraftApp {
+    /// Shell console: run PowerShell or cmd.exe through the command bus with
+    /// the confirm gate, hard timeout and truncated output capture.
+    fn render_shell_page(&mut self, ui: &mut egui::Ui) {
+        let de = self.lang_de;
+        ui.heading(if de { "Shell-Konsole" } else { "Shell Console" });
+        ui.label(if de {
+            "Befehle laufen über wincraft_core::dispatch (win_shell_powershell / win_shell_cmd). Laufzeit-Schalter: Confirm-Schranke gegen 'Bestätigen' in der Kopfleiste."
+        } else {
+            "Commands run through wincraft_core::dispatch (win_shell_powershell / win_shell_cmd). Execution gate: arm 'Confirm' in the top bar."
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Shell:");
+            for kind in ["powershell", "cmd"] {
+                if ui.selectable_label(self.shell_kind == kind, kind).clicked() {
+                    self.shell_kind = kind.to_string();
+                    self.shell_command = if kind == "cmd" {
+                        "echo %COMPUTERNAME%".to_string()
+                    } else {
+                        "Get-Date -Format o".to_string()
+                    };
+                }
+            }
+            ui.separator();
+            ui.label("Timeout (s):");
+            ui.add(egui::DragValue::new(&mut self.shell_timeout).range(1..=300));
+        });
+        ui.horizontal(|ui| {
+            ui.label(if de {
+                "Arbeitsverzeichnis:"
+            } else {
+                "Working dir:"
+            });
+            ui.add(egui::TextEdit::singleline(&mut self.shell_cwd).desired_width(680.0));
+        });
+        ui.label(if de { "Befehl:" } else { "Command:" });
+        ui.add(
+            egui::TextEdit::multiline(&mut self.shell_command)
+                .code_editor()
+                .desired_rows(3)
+                .desired_width(f32::INFINITY),
+        );
+        ui.horizontal(|ui| {
+            let armed = self.arm_confirm;
+            let run = ui
+                .add_enabled(
+                    armed,
+                    egui::Button::new(if de { "Ausführen" } else { "Run" }),
+                )
+                .on_hover_text(if armed {
+                    if de {
+                        "Befehl ausführen"
+                    } else {
+                        "Run the command"
+                    }
+                } else if de {
+                    "Confirm-Schranke in der Kopfleiste aktivieren, um Befehle auszuführen"
+                } else {
+                    "Arm Confirm in the top bar to run commands"
+                })
+                .clicked();
+            if !armed {
+                ui.label(
+                    RichText::new(if de {
+                        "Confirm ist nicht aktiv - Ausführen gesperrt."
+                    } else {
+                        "Confirm gate is not armed - Run is locked."
+                    })
+                    .weak(),
+                );
+            }
+            if run {
+                let cwd = self.shell_cwd.trim();
+                let cwd = if cwd.is_empty() {
+                    None
+                } else {
+                    Some(PathBuf::from(cwd))
+                };
+                let cmd = if self.shell_kind == "cmd" {
+                    Command::ShellCmd {
+                        command: self.shell_command.clone(),
+                        working_directory: cwd,
+                        timeout_seconds: self.shell_timeout,
+                        max_output_size: 10_000,
+                        stdin_data: None,
+                        confirm: self.arm_confirm,
+                    }
+                } else {
+                    Command::ShellPowershell {
+                        command: self.shell_command.clone(),
+                        working_directory: cwd,
+                        timeout_seconds: self.shell_timeout,
+                        max_output_size: 10_000,
+                        stdin_data: None,
+                        confirm: self.arm_confirm,
+                    }
+                };
+                self.shell_output = Some(match self.exec(&cmd) {
+                    Ok(v) => v,
+                    Err(e) => json!({ "success": false, "error": e }),
+                });
+            }
+        });
+        if let Some(out) = self.shell_output.clone() {
+            ui.separator();
+            let ok = out
+                .get("success")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let code = out.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(-1);
+            let ms = out
+                .get("execution_time_ms")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let timed_out = out
+                .get("timed_out")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            ui.horizontal_wrapped(|ui| {
+                badge(
+                    ui,
+                    if ok {
+                        "OK"
+                    } else if de {
+                        "FEHLER"
+                    } else {
+                        "FAILED"
+                    },
+                    if ok {
+                        Color32::from_rgb(52, 211, 153)
+                    } else {
+                        Color32::from_rgb(248, 113, 113)
+                    },
+                    if ok {
+                        Color32::from_rgb(12, 38, 28)
+                    } else {
+                        Color32::from_rgb(52, 16, 16)
+                    },
+                );
+                ui.label(format!("exit_code={code}  {ms} ms"));
+                if timed_out {
+                    ui.label(if de {
+                        "Timeout - Prozess beendet"
+                    } else {
+                        "timed out - process killed"
+                    });
+                }
+            });
+            if let Some(err_text) = out.get("error").and_then(|v| v.as_str()) {
+                ui.colored_label(Color32::from_rgb(248, 113, 113), err_text);
+            }
+            if let Some(stdout) = out.get("stdout").and_then(|v| v.as_str()) {
+                if !stdout.is_empty() {
+                    ui.label(RichText::new("stdout").strong());
+                    ui.add(
+                        egui::TextEdit::multiline(&mut stdout.to_string())
+                            .code_editor()
+                            .desired_rows(10)
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+            }
+            if let Some(stderr) = out.get("stderr").and_then(|v| v.as_str()) {
+                if !stderr.is_empty() {
+                    ui.label(RichText::new("stderr").strong());
+                    ui.add(
+                        egui::TextEdit::multiline(&mut stderr.to_string())
+                            .code_editor()
+                            .desired_rows(5)
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+            }
+        }
+    }
+
     /// Full-window Settings view: domain settings, LLM/MCP facts, startup
     /// preference and data notes. Appearance and Skins live in View > Interface Theme.
     fn render_settings_page(&mut self, ui: &mut egui::Ui) {
@@ -2210,7 +2420,10 @@ impl WinCraftApp {
         ui.separator();
 
         ui.label(RichText::new("Agentic MCP").strong());
-        ui.monospace("wincraft mcp            (stdio JSON-RPC 2.0, 31 tools)");
+        ui.monospace(format!(
+            "wincraft mcp            (stdio JSON-RPC 2.0, {} tools)",
+            wincraft_core::tools_catalog().len()
+        ));
         ui.monospace("wincraft <verb> ...     (CLI, e.g. wincraft status --json)");
         ui.monospace("wincraft-app --smoke    (headless status + menu parity check)");
         ui.separator();
@@ -2530,6 +2743,9 @@ impl WinCraftApp {
             Page::DiskTreemap => {
                 let ctx = ui.ctx().clone();
                 self.render_treemap_page(ui, &ctx);
+            }
+            Page::ShellConsole => {
+                self.render_shell_page(ui);
             }
             Page::Settings => {
                 self.render_settings_page(ui);
@@ -3093,8 +3309,15 @@ mod tests {
         assert!(ids.contains(&"help_palette"));
         assert!(ids.contains(&"help_shortcuts"));
         assert!(ids.contains(&"help_about"));
-        assert_eq!(Page::all().len(), 11);
+        assert_eq!(Page::all().len(), 12);
         assert!(Page::all().contains(&Page::Settings));
+        assert!(Page::all().contains(&Page::ShellConsole));
+        let app = WinCraftApp::default();
+        assert_eq!(
+            app.tools().len(),
+            wincraft_core::tools_catalog().len(),
+            "app tools() mirrors the core catalog"
+        );
     }
 
     #[test]

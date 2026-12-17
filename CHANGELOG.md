@@ -3,11 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- Phase B (winops payload): `win_shell_powershell` and `win_shell_cmd` (`wincraft-core/src/shell.rs`) with working directory, timeout 1-300 s (process killed on expiry), stdin, separate stdout/stderr capture, UTF-8 decoding, truncation, exit code, execution time; `wincraft shell` CLI verb; Shell Console page (view 10) in the window, Run locked until the Confirm gate is armed.
+- File metadata tools ported from winops: `win_fs_get_attributes`, `win_fs_set_attributes`, `win_fs_get_dates`, `win_fs_set_dates` (`wincraft-core/src/filemeta.rs`, Win32 Get/SetFileAttributesW and Get/SetFileTime); CLI verbs `fs-attributes` and `fs-dates`; mutating forms confirm-gated and blocked by the read-only switch.
 - First-run Welcome overlay (`wincraft-app/src/welcome.rs`): three starter actions (Scan MFT drive, Open Help Center, Refresh host metrics), "show on startup" preference persisted in `%LOCALAPPDATA%\wincraft\welcome.json`.
-- Settings page (view 10, the Edit > Preferences target): Read-Only and Confirm toggles, default view mode, export/brochure folders, treemap drive, LLM/MCP facts, welcome startup preference, data notes.
+- Settings page (view 11, the Edit > Preferences target): Read-Only and Confirm toggles, default view mode, export/brochure folders, treemap drive, LLM/MCP facts, welcome startup preference, data notes.
 - German/English labels for the navigation rail, top-bar actions, app menus and Settings page; shell chrome follows the shell language switch.
-- `COVERAGE` table mapping all 31 MCP tools to window places with a test via `craft_biz_ui::coverage::check`.
-- Docs stack: `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/DEVELOPMENT.md`, `docs/TROUBLESHOOTING.md`, `llms.txt`, `docs/screenshots/` (welcome, dashboard, settings) and a README Preview section.
+- `COVERAGE` table mapping all 37 MCP tools to window places with a test via `craft_biz_ui::coverage::check`.
+- Docs stack: `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/DEVELOPMENT.md`, `docs/TROUBLESHOOTING.md`, `llms.txt`, `docs/screenshots/` (welcome, dashboard, settings, shell console) and a README Preview section.
 
 ### Changed
 - wincraft-app now runs on the shared craft-biz-ui suite shell (`craft_biz_ui::app::Shell`): nav rail with sidebar/button-bar switch, skins, i18n chrome, top bar, menu bar, tabbed Help Center (embedded HELP.md + docs), command palette, shared chat dock, zoom and persisted settings replace the app's hand-rolled chrome. The app implements `SuiteApp` (tools, call, nav, view, menus, docs, info).
