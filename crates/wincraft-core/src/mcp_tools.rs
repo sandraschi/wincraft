@@ -5,6 +5,7 @@
 
 use crate::{tools_catalog, Command};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Parse an MCP tool call (`win_fs_list` or the short `fs_list`) into a [`Command`].
@@ -203,6 +204,72 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                 out_file: str_arg("out").or_else(|| str_arg("out_file")),
             })
         }
+        "win_shell_powershell" | "shell_powershell" | "powershell" => {
+            let command = str_arg("command").ok_or_else(|| "Missing 'command'".to_string())?;
+            Ok(Command::ShellPowershell {
+                command,
+                working_directory: str_arg("working_directory")
+                    .or_else(|| str_arg("cwd"))
+                    .map(PathBuf::from),
+                timeout_seconds: u64_arg("timeout_seconds", 30),
+                max_output_size: u64_arg("max_output_size", 10000) as usize,
+                stdin_data: str_arg("stdin_data"),
+                confirm: bool_arg("confirm", false),
+            })
+        }
+        "win_shell_cmd" | "shell_cmd" | "cmd" => {
+            let command = str_arg("command").ok_or_else(|| "Missing 'command'".to_string())?;
+            Ok(Command::ShellCmd {
+                command,
+                working_directory: str_arg("working_directory")
+                    .or_else(|| str_arg("cwd"))
+                    .map(PathBuf::from),
+                timeout_seconds: u64_arg("timeout_seconds", 30),
+                max_output_size: u64_arg("max_output_size", 10000) as usize,
+                stdin_data: str_arg("stdin_data"),
+                confirm: bool_arg("confirm", false),
+            })
+        }
+        "win_fs_get_attributes" | "fs_get_attributes" | "fs_attributes" => {
+            let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
+            Ok(Command::FsGetAttributes {
+                path: PathBuf::from(path),
+            })
+        }
+        "win_fs_set_attributes" | "fs_set_attributes" => {
+            let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
+            let Some(obj) = args.get("attributes").and_then(|v| v.as_object()) else {
+                return Err("Missing 'attributes' object (e.g. {\"hidden\": true})".to_string());
+            };
+            let mut attributes = BTreeMap::new();
+            for (name, value) in obj {
+                let flag = value
+                    .as_bool()
+                    .ok_or_else(|| format!("Attribute '{name}' must be true or false"))?;
+                attributes.insert(name.clone(), flag);
+            }
+            Ok(Command::FsSetAttributes {
+                path: PathBuf::from(path),
+                attributes,
+                confirm: bool_arg("confirm", false),
+            })
+        }
+        "win_fs_get_dates" | "fs_get_dates" | "fs_dates" => {
+            let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
+            Ok(Command::FsGetDates {
+                path: PathBuf::from(path),
+            })
+        }
+        "win_fs_set_dates" | "fs_set_dates" => {
+            let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
+            Ok(Command::FsSetDates {
+                path: PathBuf::from(path),
+                created: str_arg("created"),
+                modified: str_arg("modified"),
+                accessed: str_arg("accessed"),
+                confirm: bool_arg("confirm", false),
+            })
+        }
         other => Err(format!("Unknown WinCraft MCP tool: {other}")),
     }
 }
@@ -240,6 +307,15 @@ pub fn tools_json() -> Vec<Value> {
                         "channel": { "type": "string", "description": "Event log channel (System or Application)" },
                         "min_cpu_seconds": { "type": "number", "description": "Minimum cumulative CPU seconds threshold for audit" },
                         "min_cpu_percent": { "type": "number", "description": "Minimum instantaneous CPU percent threshold for audit" },
+                        "command": { "type": "string", "description": "Command line for win_shell_powershell / win_shell_cmd" },
+                        "working_directory": { "type": "string", "description": "Optional working directory for shell commands" },
+                        "timeout_seconds": { "type": "integer", "description": "Hard timeout 1-300 seconds (default 30)" },
+                        "max_output_size": { "type": "integer", "description": "Truncate stdout/stderr at this many characters (default 10000)" },
+                        "stdin_data": { "type": "string", "description": "Optional data piped to stdin" },
+                        "attributes": { "type": "object", "description": "Attribute changes for win_fs_set_attributes: readonly, hidden, system, archive, temporary, offline, encrypted -> boolean" },
+                        "created": { "type": "string", "description": "Creation timestamp for win_fs_set_dates (RFC 3339 or YYYY-MM-DD HH:MM:SS local)" },
+                        "modified": { "type": "string", "description": "Modification timestamp for win_fs_set_dates" },
+                        "accessed": { "type": "string", "description": "Access timestamp for win_fs_set_dates" },
                         "confirm": { "type": "boolean", "description": "Required true for mutating verbs" }
                     }
                 }

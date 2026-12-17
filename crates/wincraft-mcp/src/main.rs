@@ -275,8 +275,59 @@ enum Verb {
         #[arg(long)]
         out: Option<String>,
     },
+    /// Run a shell command (PowerShell or cmd.exe); requires --confirm
+    Shell {
+        #[arg(long, value_parser = ["powershell", "cmd"], default_value = "powershell")]
+        shell: String,
+        #[arg(long)]
+        command: String,
+        #[arg(long)]
+        cwd: Option<String>,
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+        #[arg(long, default_value_t = 10000)]
+        max_output: usize,
+        #[arg(long)]
+        stdin: Option<String>,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Read NTFS file attributes, or set them with --set name=true|false
+    FsAttributes {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long, value_parser = parse_attr_kv)]
+        set: Vec<(String, bool)>,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Read file timestamps, or set created/modified/accessed (RFC 3339 or 'YYYY-MM-DD HH:MM:SS')
+    FsDates {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        created: Option<String>,
+        #[arg(long)]
+        modified: Option<String>,
+        #[arg(long)]
+        accessed: Option<String>,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// Start stdio JSON-RPC 2.0 MCP server
     Mcp,
+}
+
+fn parse_attr_kv(raw: &str) -> Result<(String, bool), String> {
+    let (key, value) = raw
+        .split_once('=')
+        .ok_or_else(|| "--set takes NAME=true|false".to_string())?;
+    let flag = match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => true,
+        "false" | "0" | "no" | "off" => false,
+        other => return Err(format!("bad boolean '{other}' (use true or false)")),
+    };
+    Ok((key.trim().to_string(), flag))
 }
 
 fn verb_to_command(v: Verb) -> Option<Command> {
@@ -417,6 +468,66 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             limit,
         }),
         Verb::DiskUsage { path, top } => Some(Command::DiskUsageMft { path, top_n: top }),
+        Verb::Shell {
+            shell,
+            command,
+            cwd,
+            timeout,
+            max_output,
+            stdin,
+            confirm,
+        } => {
+            let working_directory = cwd.map(PathBuf::from);
+            if shell == "cmd" {
+                Some(Command::ShellCmd {
+                    command,
+                    working_directory,
+                    timeout_seconds: timeout,
+                    max_output_size: max_output,
+                    stdin_data: stdin,
+                    confirm,
+                })
+            } else {
+                Some(Command::ShellPowershell {
+                    command,
+                    working_directory,
+                    timeout_seconds: timeout,
+                    max_output_size: max_output,
+                    stdin_data: stdin,
+                    confirm,
+                })
+            }
+        }
+        Verb::FsAttributes { path, set, confirm } => {
+            if set.is_empty() {
+                Some(Command::FsGetAttributes { path })
+            } else {
+                Some(Command::FsSetAttributes {
+                    path,
+                    attributes: set.into_iter().collect(),
+                    confirm,
+                })
+            }
+        }
+        Verb::FsDates {
+            path,
+            created,
+            modified,
+            accessed,
+            confirm,
+        } => {
+            if created.is_none() && modified.is_none() && accessed.is_none() {
+                Some(Command::FsGetDates { path })
+            } else {
+                Some(Command::FsSetDates {
+                    path,
+                    created,
+                    modified,
+                    accessed,
+                    confirm,
+                })
+            }
+        }
         Verb::Treemap { path, out } => Some(Command::TreemapHtml {
             path,
             out_file: out,
@@ -768,7 +879,8 @@ mod tests {
             .and_then(|v| v.as_array())
             .map(|a| a.len())
             .unwrap_or(0);
-        assert_eq!(count, 31);
+        assert_eq!(count, wincraft_core::tools_catalog().len());
+        assert_eq!(count, 37);
     }
 
     #[test]
@@ -777,5 +889,33 @@ mod tests {
         let cmd2 = parse_mcp_tool_call("win.status", &json!({}));
         assert!(cmd1.is_ok());
         assert!(cmd2.is_ok());
+    }
+
+    #[test]
+    fn phase_b_tool_names_parse_to_commands() {
+        let shell = parse_mcp_tool_call(
+            "win_shell_cmd",
+            &json!({"command": "echo hi", "confirm": true, "timeout_seconds": 5}),
+        );
+        assert!(
+            matches!(&shell, Ok(Command::ShellCmd { command, confirm: true, .. }) if command == "echo hi"),
+            "shell parse: {shell:?}"
+        );
+        let set_attrs = parse_mcp_tool_call(
+            "win_fs_set_attributes",
+            &json!({"path": "C:/x.txt", "attributes": {"hidden": true}, "confirm": true}),
+        );
+        assert!(matches!(set_attrs, Ok(Command::FsSetAttributes { .. })));
+        let set_dates = parse_mcp_tool_call(
+            "win_fs_set_dates",
+            &json!({"path": "C:/x.txt", "modified": "2020-01-02T03:04:05Z", "confirm": true}),
+        );
+        assert!(matches!(set_dates, Ok(Command::FsSetDates { .. })));
+        let get_attrs = parse_mcp_tool_call("win_fs_get_attributes", &json!({"path": "C:/x.txt"}));
+        assert!(matches!(get_attrs, Ok(Command::FsGetAttributes { .. })));
+        let get_dates = parse_mcp_tool_call("win_fs_get_dates", &json!({"path": "C:/x.txt"}));
+        assert!(matches!(get_dates, Ok(Command::FsGetDates { .. })));
+        let ps = parse_mcp_tool_call("win_shell_powershell", &json!({"command": "1"}));
+        assert!(matches!(ps, Ok(Command::ShellPowershell { .. })));
     }
 }

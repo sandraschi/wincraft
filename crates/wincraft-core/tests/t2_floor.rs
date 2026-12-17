@@ -452,9 +452,9 @@ fn output_format_parse_and_extension_matrix() {
 // ---------- dispatch bus ----------
 
 #[test]
-fn tools_catalog_has_31_confirm_gated_mutations() {
+fn tools_catalog_has_37_confirm_gated_mutations() {
     let tools = tools_catalog();
-    assert_eq!(tools.len(), 31);
+    assert_eq!(tools.len(), 37);
     for t in &tools {
         if !t.read_only {
             assert!(
@@ -464,6 +464,65 @@ fn tools_catalog_has_31_confirm_gated_mutations() {
             );
         }
     }
+}
+
+#[test]
+fn shell_and_filemeta_tools_respect_confirm_and_readonly_gates() {
+    let read_write = ExecOptions::default();
+    assert!(!read_write.read_only);
+    let shell_cmd = Command::ShellCmd {
+        command: "echo hi".to_string(),
+        working_directory: None,
+        timeout_seconds: 10,
+        max_output_size: 100,
+        stdin_data: None,
+        confirm: false,
+    };
+    let refused = dispatch(&shell_cmd, &read_write);
+    assert!(refused.is_err(), "shell without confirm must be refused");
+
+    let Ok(tmp) = tempfile::tempdir() else {
+        return;
+    };
+    let file = tmp.path().join("meta.txt");
+    assert!(std::fs::write(&file, b"x").is_ok());
+
+    let ro = ExecOptions {
+        read_only: true,
+        ..Default::default()
+    };
+    let confirmed = Command::FsSetDates {
+        path: file.clone(),
+        created: None,
+        modified: Some("2020-01-02T03:04:05Z".to_string()),
+        accessed: None,
+        confirm: true,
+    };
+    let unconfirmed = Command::FsSetDates {
+        path: file.clone(),
+        created: None,
+        modified: Some("2020-01-02T03:04:05Z".to_string()),
+        accessed: None,
+        confirm: false,
+    };
+    assert!(
+        dispatch(&confirmed, &ro).is_err(),
+        "read-only must block date set"
+    );
+    assert!(
+        dispatch(&unconfirmed, &read_write).is_err(),
+        "confirm required"
+    );
+    assert!(
+        dispatch(&confirmed, &read_write).is_ok(),
+        "confirmed date set succeeds"
+    );
+
+    let get_attrs = Command::FsGetAttributes { path: file.clone() };
+    let attrs = dispatch(&get_attrs, &read_write);
+    assert!(attrs.is_ok(), "attribute read is read-only");
+    let get_dates = Command::FsGetDates { path: file };
+    assert!(dispatch(&get_dates, &read_write).is_ok());
 }
 
 #[test]

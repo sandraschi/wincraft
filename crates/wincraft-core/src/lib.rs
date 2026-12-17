@@ -5,11 +5,13 @@
 
 pub mod cpu_audit;
 pub mod export;
+pub mod filemeta;
 pub mod fileops;
 pub mod hash;
 pub mod locks;
 pub mod mcp_tools;
 pub mod proc_ports;
+pub mod shell;
 pub mod sysadmin;
 pub mod wiztree;
 
@@ -20,6 +22,7 @@ pub use export::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -234,6 +237,40 @@ pub enum Command {
     TreemapHtml {
         path: String,
         out_file: Option<String>,
+    },
+    ShellPowershell {
+        command: String,
+        working_directory: Option<PathBuf>,
+        timeout_seconds: u64,
+        max_output_size: usize,
+        stdin_data: Option<String>,
+        confirm: bool,
+    },
+    ShellCmd {
+        command: String,
+        working_directory: Option<PathBuf>,
+        timeout_seconds: u64,
+        max_output_size: usize,
+        stdin_data: Option<String>,
+        confirm: bool,
+    },
+    FsGetAttributes {
+        path: PathBuf,
+    },
+    FsSetAttributes {
+        path: PathBuf,
+        attributes: BTreeMap<String, bool>,
+        confirm: bool,
+    },
+    FsGetDates {
+        path: PathBuf,
+    },
+    FsSetDates {
+        path: PathBuf,
+        created: Option<String>,
+        modified: Option<String>,
+        accessed: Option<String>,
+        confirm: bool,
     },
 }
 
@@ -464,6 +501,48 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             read_only: true,
             confirm_gated: false,
             description: "Generate self-contained interactive D3.js hierarchical cushion treemap HTML.",
+        },
+        ToolSpec {
+            name: "win_shell_powershell",
+            domain: "shell",
+            read_only: false,
+            confirm_gated: true,
+            description: "Run a PowerShell command (working directory, timeout 1-300 s, stdin, truncated stdout/stderr, exit code). Requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_shell_cmd",
+            domain: "shell",
+            read_only: false,
+            confirm_gated: true,
+            description: "Run a cmd.exe command (working directory, timeout 1-300 s, stdin, truncated stdout/stderr, exit code). Requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_get_attributes",
+            domain: "files",
+            read_only: true,
+            confirm_gated: false,
+            description: "Read NTFS attributes (readonly, hidden, system, archive, temporary, offline, encrypted) plus type and size of a file or directory.",
+        },
+        ToolSpec {
+            name: "win_fs_set_attributes",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Set named NTFS attributes (true sets, false clears; unnamed attributes are preserved). Requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_get_dates",
+            domain: "files",
+            read_only: true,
+            confirm_gated: false,
+            description: "Read created, modified and accessed timestamps (RFC 3339 UTC) of a file or directory.",
+        },
+        ToolSpec {
+            name: "win_fs_set_dates",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Set created, modified and/or accessed timestamps (RFC 3339 or 'YYYY-MM-DD HH:MM:SS' local). Requires confirm=true.",
         },
     ]
 }
@@ -745,6 +824,130 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
                 }))
             }
         }
+        Command::ShellPowershell {
+            command,
+            working_directory,
+            timeout_seconds,
+            max_output_size,
+            stdin_data,
+            confirm,
+        } => {
+            if opts.read_only {
+                return Err(WinError::new(
+                    "READ_ONLY",
+                    "WinCraft is in read-only mode; shell commands are refused",
+                ));
+            }
+            if !*confirm {
+                return Err(WinError::new(
+                    "CONFIRM_REQUIRED",
+                    "win_shell_powershell is mutating and requires confirm=true",
+                ));
+            }
+            let cwd = match working_directory {
+                Some(p) => Some(opts.check_path_allowed(p)?),
+                None => None,
+            };
+            shell::run_shell(&shell::ShellRequest {
+                shell: "powershell",
+                command,
+                working_directory: cwd.as_deref(),
+                timeout_seconds: *timeout_seconds,
+                max_output_size: *max_output_size,
+                stdin_data: stdin_data.as_deref(),
+            })
+            .map_err(|e| WinError::new("SHELL_ERROR", e))
+        }
+        Command::ShellCmd {
+            command,
+            working_directory,
+            timeout_seconds,
+            max_output_size,
+            stdin_data,
+            confirm,
+        } => {
+            if opts.read_only {
+                return Err(WinError::new(
+                    "READ_ONLY",
+                    "WinCraft is in read-only mode; shell commands are refused",
+                ));
+            }
+            if !*confirm {
+                return Err(WinError::new(
+                    "CONFIRM_REQUIRED",
+                    "win_shell_cmd is mutating and requires confirm=true",
+                ));
+            }
+            let cwd = match working_directory {
+                Some(p) => Some(opts.check_path_allowed(p)?),
+                None => None,
+            };
+            shell::run_shell(&shell::ShellRequest {
+                shell: "cmd",
+                command,
+                working_directory: cwd.as_deref(),
+                timeout_seconds: *timeout_seconds,
+                max_output_size: *max_output_size,
+                stdin_data: stdin_data.as_deref(),
+            })
+            .map_err(|e| WinError::new("SHELL_ERROR", e))
+        }
+        Command::FsGetAttributes { path } => {
+            let p = opts.check_path_allowed(path)?;
+            filemeta::get_attributes(&p).map_err(|e| WinError::new("ATTR_ERROR", e))
+        }
+        Command::FsSetAttributes {
+            path,
+            attributes,
+            confirm,
+        } => {
+            if opts.read_only {
+                return Err(WinError::new(
+                    "READ_ONLY",
+                    "WinCraft is in read-only mode; fs_set_attributes refused",
+                ));
+            }
+            if !*confirm {
+                return Err(WinError::new(
+                    "CONFIRM_REQUIRED",
+                    "win_fs_set_attributes is mutating and requires confirm=true",
+                ));
+            }
+            let p = opts.check_path_allowed(path)?;
+            filemeta::set_attributes(&p, attributes).map_err(|e| WinError::new("ATTR_REFUSED", e))
+        }
+        Command::FsGetDates { path } => {
+            let p = opts.check_path_allowed(path)?;
+            filemeta::get_dates(&p).map_err(|e| WinError::new("DATES_ERROR", e))
+        }
+        Command::FsSetDates {
+            path,
+            created,
+            modified,
+            accessed,
+            confirm,
+        } => {
+            if opts.read_only {
+                return Err(WinError::new(
+                    "READ_ONLY",
+                    "WinCraft is in read-only mode; fs_set_dates refused",
+                ));
+            }
+            if !*confirm {
+                return Err(WinError::new(
+                    "CONFIRM_REQUIRED",
+                    "win_fs_set_dates is mutating and requires confirm=true",
+                ));
+            }
+            let p = opts.check_path_allowed(path)?;
+            filemeta::set_dates(
+                &p,
+                created.as_deref(),
+                modified.as_deref(),
+                accessed.as_deref(),
+            )
+            .map_err(|e| WinError::new("DATES_REFUSED", e))
+        }
     }
 }
 
@@ -754,9 +957,9 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn catalog_has_31_tools_and_valid_metadata() {
+    fn catalog_has_37_tools_and_valid_metadata() {
         let tools = tools_catalog();
-        assert_eq!(tools.len(), 31);
+        assert_eq!(tools.len(), 37);
         for t in &tools {
             assert!(t.name.starts_with("win_"));
             assert!(!t.description.is_empty());
