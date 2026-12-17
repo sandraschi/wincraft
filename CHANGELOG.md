@@ -2,8 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- First-run Welcome overlay (`wincraft-app/src/welcome.rs`): three starter actions (Scan MFT drive, Open Help Center, Refresh host metrics), "show on startup" preference persisted in `%LOCALAPPDATA%\wincraft\welcome.json`.
+- Settings page (view 10, the Edit > Preferences target): Read-Only and Confirm toggles, default view mode, export/brochure folders, treemap drive, LLM/MCP facts, welcome startup preference, data notes.
+- German/English labels for the navigation rail, top-bar actions, app menus and Settings page; shell chrome follows the shell language switch.
+- `COVERAGE` table mapping all 31 MCP tools to window places with a test via `craft_biz_ui::coverage::check`.
+- Docs stack: `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/DEVELOPMENT.md`, `docs/TROUBLESHOOTING.md`, `llms.txt`, `docs/screenshots/` (welcome, dashboard, settings) and a README Preview section.
+
 ### Changed
 - wincraft-app now runs on the shared craft-biz-ui suite shell (`craft_biz_ui::app::Shell`): nav rail with sidebar/button-bar switch, skins, i18n chrome, top bar, menu bar, tabbed Help Center (embedded HELP.md + docs), command palette, shared chat dock, zoom and persisted settings replace the app's hand-rolled chrome. The app implements `SuiteApp` (tools, call, nav, view, menus, docs, info).
+- Cards in the dataset views follow the active light/dark theme (`card_colors(ui)`) instead of hardcoded dark-theme greys.
 - MCP tool name/argument parsing and the public tool schema moved into `wincraft_core::mcp_tools` (`parse_mcp_tool_call`, `tools_json`) so CLI, MCP server and desktop window share one mapping.
 
 ## [0.3.0] - 2026-11-26

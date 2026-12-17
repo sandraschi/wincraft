@@ -11,10 +11,13 @@ use craft_biz_ui::help::{AppInfo, Doc};
 use craft_biz_ui::menu::{Item, Menu};
 use craft_biz_ui::Tone;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
+
+mod welcome;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::Command as ProcessCommand;
 use std::time::{SystemTime, UNIX_EPOCH};
+use welcome::{WelcomeAction, WelcomeState};
 use wincraft_core::wiztree::{
     self, compute_hierarchical_treemap, DiskUsageSummary, LayoutRect, TreeNode, TreemapTile,
 };
@@ -73,10 +76,11 @@ enum Page {
     StartupAndRegistry,
     DoctorAndHelp,
     DiskTreemap,
+    Settings,
 }
 
 impl Page {
-    pub const fn all() -> [Page; 10] {
+    pub const fn all() -> [Page; 11] {
         [
             Page::Dashboard,
             Page::ProcsAndPorts,
@@ -88,6 +92,7 @@ impl Page {
             Page::StartupAndRegistry,
             Page::DoctorAndHelp,
             Page::DiskTreemap,
+            Page::Settings,
         ]
     }
 
@@ -103,6 +108,23 @@ impl Page {
             Page::StartupAndRegistry => "Startup & Registry",
             Page::DoctorAndHelp => "Doctor, Tools & Brochure",
             Page::DiskTreemap => "MFT Cushion Treemap",
+            Page::Settings => "Settings",
+        }
+    }
+
+    fn label_de(self) -> &'static str {
+        match self {
+            Page::Dashboard => "Host & Datenträger",
+            Page::ProcsAndPorts => "Prozesse & Ports",
+            Page::CpuAuditAndThermals => "CPU-Audit & Thermik",
+            Page::RamWeeder => "RAM-Weeder",
+            Page::FileOps => "High-Speed FileOps",
+            Page::LockInspector => "Wer sperrt diese Datei?",
+            Page::ServicesNssm => "Dienste & NSSM",
+            Page::StartupAndRegistry => "Autostart & Registry",
+            Page::DoctorAndHelp => "Doctor, Tools & Broschüre",
+            Page::DiskTreemap => "MFT-Cushion-Treemap",
+            Page::Settings => "Einstellungen",
         }
     }
 
@@ -119,6 +141,7 @@ impl Page {
             Page::StartupAndRegistry => "\u{21BB}",
             Page::DoctorAndHelp => "\u{2709}",
             Page::DiskTreemap => "\u{25A6}",
+            Page::Settings => "\u{2699}",
         }
     }
 
@@ -201,6 +224,79 @@ pub static MENU_CATALOG: &[(&str, &str, &str)] = &[
     ("help_about", "About WinCraft", ""),
 ];
 
+/// Every MCP tool and where the window performs it (checked by a test via
+/// `craft_biz_ui::coverage::check`). Tools without a dedicated control are
+/// still reachable through the suite Ctrl+K command palette forms.
+pub const COVERAGE: &[(&str, &str)] = &[
+    ("win_status", "Dashboard KPI ribbon; Refresh"),
+    ("win_doctor", "Doctor, Tools & Brochure page; Refresh"),
+    ("win_disk_list", "Dashboard disks cards"),
+    ("win_env_audit", "Dashboard KPI ribbon"),
+    ("win_proc_list", "Processes & Ports page"),
+    ("win_port_map", "Processes & Ports page"),
+    ("win_weeder_scan", "RAM Weeder page; Refresh"),
+    (
+        "win_weeder_reap",
+        "RAM Weeder card action Reap PID (confirm gate)",
+    ),
+    (
+        "win_lock_inspect",
+        "Who Locks This File? page; treemap inspector",
+    ),
+    (
+        "win_fs_list",
+        "High-Speed FileOps List Directory; disk card Browse",
+    ),
+    ("win_fs_du", "High-Speed FileOps Disk Usage"),
+    (
+        "win_fs_large",
+        "High-Speed FileOps Find Largest Files; disk card Large Files",
+    ),
+    (
+        "win_fs_dups",
+        "High-Speed FileOps Find Duplicates; disk card Duplicates",
+    ),
+    (
+        "win_fs_hash",
+        "FileOps/gauge quick action (SHA-256); Ctrl+K palette",
+    ),
+    ("win_fs_grep", "High-Speed FileOps Search Text"),
+    (
+        "win_fs_backup_write",
+        "Ctrl+K command palette form (confirm gate)",
+    ),
+    ("win_fs_undo_backup", "Ctrl+K command palette form"),
+    ("win_fs_archive_inspect", "Ctrl+K command palette form"),
+    ("win_fs_archive_create", "Ctrl+K command palette form"),
+    ("win_svc_list", "Services & NSSM page"),
+    (
+        "win_svc_control",
+        "Services card actions start/stop/restart (confirm gate)",
+    ),
+    (
+        "win_startup_list",
+        "Startup & Registry List Startup Autoruns",
+    ),
+    ("win_task_list", "Ctrl+K command palette form"),
+    ("win_reg_read", "Startup & Registry Read Key"),
+    (
+        "win_reg_write",
+        "Ctrl+K command palette form (confirm gate)",
+    ),
+    ("win_event_tail", "Startup & Registry Tail System Event Log"),
+    ("win_cpu_audit", "CPU Audit & Thermals page"),
+    ("win_thermal_status", "CPU Audit & Thermals page"),
+    (
+        "win_mft_search",
+        "MFT Cushion Treemap drive scan; Ctrl+K palette",
+    ),
+    ("win_disk_usage", "Ctrl+K command palette form"),
+    (
+        "win_treemap",
+        "MFT Cushion Treemap (Open Treemap in Browser)",
+    ),
+];
+
 #[derive(Debug, Clone)]
 enum PendingAction {
     BrowseMount(String),
@@ -220,6 +316,7 @@ pub struct WinCraftApp {
     goto: Option<usize>,
     bus: Bus,
     lang_de: bool,
+    welcome: WelcomeState,
     view_mode: OutputFormat,
     table_filter: String,
     sort_col: usize,
@@ -281,6 +378,7 @@ impl Default for WinCraftApp {
             goto: None,
             bus: Bus::new(Bus::default_root()),
             lang_de: false,
+            welcome: WelcomeState::load(default_state_dir().join("welcome.json")),
             view_mode: OutputFormat::Cards,
             table_filter: String::new(),
             sort_col: 0,
@@ -602,6 +700,10 @@ impl WinCraftApp {
                 self.sort_col = 0;
                 Ok(json!({ "page": 10 }))
             }
+            "view_page_11" => {
+                self.goto_page(Page::Settings);
+                Ok(json!({ "page": 11 }))
+            }
             "view_zoom_in" => Ok(json!({ "zoom": "in" })),
             "view_zoom_out" => Ok(json!({ "zoom": "out" })),
             "view_zoom_reset" => Ok(json!({ "zoom": "reset" })),
@@ -731,6 +833,7 @@ impl WinCraftApp {
             ),
             Page::DoctorAndHelp => ("tools", Some(json!({ "tools": tools_catalog() }))),
             Page::DiskTreemap => ("treemap", None),
+            Page::Settings => ("settings", None),
         };
 
         let Some(payload) = payload_opt else {
@@ -1999,6 +2102,151 @@ impl WinCraftApp {
 }
 
 impl WinCraftApp {
+    /// Full-window Settings view: domain settings, LLM/MCP facts, startup
+    /// preference and data notes. Appearance and Skins live in View > Interface Theme.
+    fn render_settings_page(&mut self, ui: &mut egui::Ui) {
+        let de = self.lang_de;
+        ui.heading(if de { "Einstellungen" } else { "Settings" });
+        ui.label(if de {
+            "Erscheinungsbild, Farbschema (Skins) und Sprache: Menü Ansicht > Farbschema / Sprache."
+        } else {
+            "Appearance, interface theme (skins) and language: View > Interface Theme / Language."
+        });
+        ui.separator();
+
+        ui.label(
+            RichText::new(if de {
+                "Sicherheit & Arbeitsablauf"
+            } else {
+                "Safety & workflow"
+            })
+            .strong(),
+        );
+        let mut read_only = self.opts.read_only;
+        if ui
+            .checkbox(
+                &mut read_only,
+                if de {
+                    "Nur-Lesen-Schutz (Read-Only)"
+                } else {
+                    "Read-Only guard"
+                },
+            )
+            .on_hover_text(if de {
+                "Blockiert alle ändernden Befehle"
+            } else {
+                "Blocks every mutating command"
+            })
+            .changed()
+        {
+            let _ = self.menu_action("edit_toggle_readonly");
+        }
+        let mut arm = self.arm_confirm;
+        if ui
+            .checkbox(
+                &mut arm,
+                if de {
+                    "Bestätigungsschranke (Confirm) aktiv"
+                } else {
+                    "Arm confirm gate (mutating verbs)"
+                },
+            )
+            .changed()
+        {
+            let _ = self.menu_action("edit_toggle_confirm");
+        }
+        ui.horizontal(|ui| {
+            ui.label(if de {
+                "Standard-Ansicht:"
+            } else {
+                "Default view mode:"
+            });
+            for (fmt, label) in [
+                (OutputFormat::Cards, "Cards"),
+                (OutputFormat::List, "Table"),
+                (OutputFormat::Json, "JSON"),
+            ] {
+                if ui.selectable_label(self.view_mode == fmt, label).clicked() {
+                    self.view_mode = fmt;
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(if de {
+                "Export-Ordner:"
+            } else {
+                "Export folder:"
+            });
+            ui.monospace(self.export_dir.display().to_string());
+            if ui.button(if de { "Öffnen" } else { "Open" }).clicked() {
+                let dir = self.export_dir.clone();
+                self.open_external_file(&dir);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(if de {
+                "Broschüren-Ordner:"
+            } else {
+                "Brochure folder:"
+            });
+            ui.monospace(self.brochure_dir.display().to_string());
+        });
+        ui.horizontal(|ui| {
+            ui.label(if de {
+                "Treemap-Laufwerk:"
+            } else {
+                "Treemap drive:"
+            });
+            ui.text_edit_singleline(&mut self.treemap_drive);
+        });
+        ui.separator();
+
+        ui.label(RichText::new("LLM & Settings").strong());
+        ui.label(if de {
+            "LLM-Anbieter, Modell und Schlüssel verwaltet die Suite-Shell: Fenster > LLM & Settings. Chat-Dock: Window > Chat (Ctrl+J)."
+        } else {
+            "LLM provider, model and keys are managed by the suite shell: Window > LLM & Settings. Chat dock: Window > Chat (Ctrl+J)."
+        });
+        ui.separator();
+
+        ui.label(RichText::new("Agentic MCP").strong());
+        ui.monospace("wincraft mcp            (stdio JSON-RPC 2.0, 31 tools)");
+        ui.monospace("wincraft <verb> ...     (CLI, e.g. wincraft status --json)");
+        ui.monospace("wincraft-app --smoke    (headless status + menu parity check)");
+        ui.separator();
+
+        ui.label(RichText::new(if de { "Start" } else { "Startup" }).strong());
+        let mut show = self.welcome.show_on_startup;
+        let show_label = if de {
+            "Willkommensfenster beim Start zeigen"
+        } else {
+            "Show welcome overlay on startup"
+        };
+        if ui.checkbox(&mut show, show_label).changed() {
+            self.welcome.set_show_on_startup(show);
+        }
+        if ui
+            .button(if de {
+                "Willkommensfenster jetzt zeigen"
+            } else {
+                "Show welcome now"
+            })
+            .clicked()
+        {
+            self.welcome.open = true;
+        }
+        ui.separator();
+
+        ui.label(
+            RichText::new(if de {
+                "Daten: alle Ansichten lesen den Host live; es gibt keine Demo-Daten und keinen Reset nötig."
+            } else {
+                "Data: every view reads the live host; no demo data ships and nothing needs resetting."
+            })
+            .weak(),
+        );
+    }
+
     /// Draw the active workspace page into the central panel.
     fn render_active_page(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -2283,6 +2531,9 @@ impl WinCraftApp {
                 let ctx = ui.ctx().clone();
                 self.render_treemap_page(ui, &ctx);
             }
+            Page::Settings => {
+                self.render_settings_page(ui);
+            }
         });
     }
 }
@@ -2320,10 +2571,10 @@ impl SuiteApp for WinCraftApp {
         self.weeder_json = self.exec(&Command::WeederScan).ok();
         Ok(())
     }
-    fn nav(&self, _f: &Frame) -> Vec<NavEntry> {
+    fn nav(&self, f: &Frame) -> Vec<NavEntry> {
         Page::all()
             .iter()
-            .map(|p| NavEntry::new(p.icon(), p.label()).view(p.index()))
+            .map(|p| NavEntry::new(p.icon(), f.t(p.label_de(), p.label())).view(p.index()))
             .collect()
     }
     fn view(&mut self, ui: &mut Ui, view: usize, f: &mut Frame) {
@@ -2331,6 +2582,18 @@ impl SuiteApp for WinCraftApp {
         self.lang_de = f.lang_de;
         if let Some(v) = self.goto.take() {
             f.goto(v);
+        }
+        match self.welcome.draw(ui.ctx()) {
+            WelcomeAction::ScanMft => {
+                let _ = self.menu_action("file_scan_mft");
+            }
+            WelcomeAction::OpenHelp => {
+                f.open_help(craft_biz_ui::help::HelpTab::GetStarted);
+            }
+            WelcomeAction::RefreshMetrics => {
+                let _ = self.menu_action("cmd_refresh_telemetry");
+            }
+            WelcomeAction::EnterWorkspace | WelcomeAction::None => {}
         }
         if self.show_kpi_ribbon {
             self.render_kpi_ribbon(ui);
@@ -2341,7 +2604,7 @@ impl SuiteApp for WinCraftApp {
     fn chat(&self) -> bool {
         true
     }
-    fn top_actions(&mut self, ui: &mut Ui, _f: &mut Frame) {
+    fn top_actions(&mut self, ui: &mut Ui, f: &mut Frame) {
         if wiztree::is_elevated() {
             ui.label(
                 RichText::new("Admin")
@@ -2350,36 +2613,45 @@ impl SuiteApp for WinCraftApp {
                     .color(Color32::from_rgb(34, 197, 94)),
             );
         } else if ui
-            .button("Elevate")
-            .on_hover_text("Relaunch elevated via UAC for raw MFT direct-read access")
+            .button(f.t("Als Admin starten", "Elevate"))
+            .on_hover_text(f.t(
+                "Über UAC neu starten für direkten MFT-Lesezugriff",
+                "Relaunch elevated via UAC for raw MFT direct-read access",
+            ))
             .clicked()
         {
             let _ = self.menu_action("file_relaunch_admin");
         }
         if ui
-            .selectable_label(self.opts.read_only, "Read-Only")
-            .on_hover_text("Click to toggle read-only guard")
+            .selectable_label(self.opts.read_only, f.t("Nur-Lesen", "Read-Only"))
+            .on_hover_text(f.t(
+                "Nur-Lesen-Schutz umschalten",
+                "Click to toggle read-only guard",
+            ))
             .clicked()
         {
             let _ = self.menu_action("edit_toggle_readonly");
         }
         if ui
-            .selectable_label(self.arm_confirm, "Confirm")
-            .on_hover_text("Click to toggle mutation confirmation gate")
+            .selectable_label(self.arm_confirm, f.t("Bestätigen", "Confirm"))
+            .on_hover_text(f.t(
+                "Bestätigungsschranke für Änderungen umschalten",
+                "Click to toggle mutation confirmation gate",
+            ))
             .clicked()
         {
             let _ = self.menu_action("edit_toggle_confirm");
         }
         if ui
-            .button("Refresh")
-            .on_hover_text("Refresh all host metrics")
+            .button(f.t("Aktualisieren", "Refresh"))
+            .on_hover_text(f.t("Alle Host-Metriken neu lesen", "Refresh all host metrics"))
             .clicked()
         {
             let _ = self.menu_action("cmd_refresh_telemetry");
         }
         for (fmt, label) in [
-            (OutputFormat::Cards, "Cards"),
-            (OutputFormat::List, "Table"),
+            (OutputFormat::Cards, f.t("Karten", "Cards")),
+            (OutputFormat::List, f.t("Tabelle", "Table")),
             (OutputFormat::Json, "JSON"),
         ] {
             if ui.selectable_label(self.view_mode == fmt, label).clicked() {
@@ -2398,6 +2670,9 @@ impl SuiteApp for WinCraftApp {
     }
     fn smoke_tool(&self) -> &'static str {
         "win_status"
+    }
+    fn preferences_view(&self) -> Option<usize> {
+        Some(Page::Settings.index())
     }
     fn help_md(&self) -> Option<&'static str> {
         Some(include_str!("../../../HELP.md"))
@@ -2452,57 +2727,131 @@ impl SuiteApp for WinCraftApp {
             ..AppInfo::default()
         }
     }
-    fn menus(&self, _f: &Frame) -> AppMenus {
+    fn menus(&self, f: &Frame) -> AppMenus {
         let cmd = egui::Modifiers::COMMAND;
         let file_new = vec![
-            Item::action("Scan MFT Drive...", "file_scan_mft").key(cmd, egui::Key::M),
-            Item::action("Open Backups Folder", "file_open_backups"),
-            Item::action("Relaunch as Admin (UAC)", "file_relaunch_admin"),
+            Item::action(
+                f.t("MFT-Laufwerk scannen...", "Scan MFT Drive..."),
+                "file_scan_mft",
+            )
+            .key(cmd, egui::Key::M),
+            Item::action(
+                f.t("Sicherungsordner öffnen", "Open Backups Folder"),
+                "file_open_backups",
+            ),
+            Item::action(
+                f.t("Als Admin neu starten (UAC)", "Relaunch as Admin (UAC)"),
+                "file_relaunch_admin",
+            ),
         ];
         let export = vec![
-            Item::action("Export View as CSV...", "file_export_csv").key(cmd, egui::Key::E),
-            Item::action("Export View as Markdown...", "file_export_md"),
-            Item::action("Export View as Text...", "file_export_txt"),
-            Item::action("Export View as JSON...", "file_export_json"),
+            Item::action(
+                f.t("Ansicht als CSV exportieren...", "Export View as CSV..."),
+                "file_export_csv",
+            )
+            .key(cmd, egui::Key::E),
+            Item::action(
+                f.t(
+                    "Ansicht als Markdown exportieren...",
+                    "Export View as Markdown...",
+                ),
+                "file_export_md",
+            ),
+            Item::action(
+                f.t("Ansicht als Text exportieren...", "Export View as Text..."),
+                "file_export_txt",
+            ),
+            Item::action(
+                f.t("Ansicht als JSON exportieren...", "Export View as JSON..."),
+                "file_export_json",
+            ),
         ];
         let ro = if self.opts.read_only {
-            "Read-Only Guard: ON"
+            f.t("Nur-Lesen-Schutz: EIN", "Read-Only Guard: ON")
         } else {
-            "Read-Only Guard: OFF"
+            f.t("Nur-Lesen-Schutz: AUS", "Read-Only Guard: OFF")
         };
         let arm = if self.arm_confirm {
-            "Confirm Gate: ARMED"
+            f.t("Bestätigungsschranke: SCHARF", "Confirm Gate: ARMED")
         } else {
-            "Confirm Gate: SAFE"
+            f.t("Bestätigungsschranke: SICHER", "Confirm Gate: SAFE")
         };
         let safety = vec![
             Item::action(ro, "edit_toggle_readonly"),
             Item::action(arm, "edit_toggle_confirm"),
-            Item::action("Clear Filters", "edit_clear_filter"),
+            Item::action(f.t("Filter leeren", "Clear Filters"), "edit_clear_filter"),
         ];
         let commands = vec![
-            Item::action("Refresh Telemetry & Metrics", "cmd_refresh_telemetry"),
-            Item::action("Scan Running Processes", "cmd_scan_procs"),
-            Item::action("Scan Active Listening Ports", "cmd_scan_ports"),
-            Item::action("Scan RAM Working Sets", "cmd_scan_weeder"),
-            Item::action("Run CPU Thermals & Audit", "cmd_run_cpu_audit"),
-            Item::action("Verify Restart Manager Doctor", "cmd_run_doctor"),
-            Item::action("Scan Drive MFT Records", "cmd_scan_mft"),
-            Item::action("Open Treemap in Browser", "cmd_treemap_browser"),
+            Item::action(
+                f.t(
+                    "Telemetrie & Metriken aktualisieren",
+                    "Refresh Telemetry & Metrics",
+                ),
+                "cmd_refresh_telemetry",
+            ),
+            Item::action(
+                f.t("Laufende Prozesse scannen", "Scan Running Processes"),
+                "cmd_scan_procs",
+            ),
+            Item::action(
+                f.t("Lauschende Ports scannen", "Scan Active Listening Ports"),
+                "cmd_scan_ports",
+            ),
+            Item::action(
+                f.t("RAM-Arbeitssätze scannen", "Scan RAM Working Sets"),
+                "cmd_scan_weeder",
+            ),
+            Item::action(
+                f.t("CPU-Thermik & Audit ausführen", "Run CPU Thermals & Audit"),
+                "cmd_run_cpu_audit",
+            ),
+            Item::action(
+                f.t(
+                    "Restart-Manager-Doctor prüfen",
+                    "Verify Restart Manager Doctor",
+                ),
+                "cmd_run_doctor",
+            ),
+            Item::action(
+                f.t("MFT-Datensätze scannen", "Scan Drive MFT Records"),
+                "cmd_scan_mft",
+            ),
+            Item::action(
+                f.t("Treemap im Browser öffnen", "Open Treemap in Browser"),
+                "cmd_treemap_browser",
+            ),
         ];
         let window = vec![
-            Item::action("Toggle Host KPI Ribbon", "win_toggle_kpi"),
-            Item::action("Reset Panel Layout", "win_reset_layout"),
+            Item::action(
+                f.t("Host-KPI-Leiste umschalten", "Toggle Host KPI Ribbon"),
+                "win_toggle_kpi",
+            ),
+            Item::action(
+                f.t("Panel-Layout zurücksetzen", "Reset Panel Layout"),
+                "win_reset_layout",
+            ),
         ];
         let help = vec![
-            Item::action("Open PDF Brochure", "file_pdf_brochure"),
-            Item::action("Open EPUB Brochure", "file_epub_brochure"),
-            Item::action("Open HTML5 Brochure", "file_html_brochure"),
+            Item::action(
+                f.t("PDF-Broschüre öffnen", "Open PDF Brochure"),
+                "file_pdf_brochure",
+            ),
+            Item::action(
+                f.t("EPUB-Broschüre öffnen", "Open EPUB Brochure"),
+                "file_epub_brochure",
+            ),
+            Item::action(
+                f.t("HTML5-Broschüre öffnen", "Open HTML5 Brochure"),
+                "file_html_brochure",
+            ),
         ];
         AppMenus {
             file_new,
             export,
-            middle: vec![Menu::new("Commands", commands), Menu::new("Safety", safety)],
+            middle: vec![
+                Menu::new(f.t("Befehle", "Commands"), commands),
+                Menu::new(f.t("Sicherheit", "Safety"), safety),
+            ],
             window,
             help,
             ..AppMenus::default()
@@ -2744,7 +3093,25 @@ mod tests {
         assert!(ids.contains(&"help_palette"));
         assert!(ids.contains(&"help_shortcuts"));
         assert!(ids.contains(&"help_about"));
-        assert_eq!(Page::all().len(), 10);
+        assert_eq!(Page::all().len(), 11);
+        assert!(Page::all().contains(&Page::Settings));
+    }
+
+    #[test]
+    fn every_mcp_tool_has_a_window_entry() {
+        let app = WinCraftApp::default();
+        let res = craft_biz_ui::coverage::check(&app.tools(), COVERAGE);
+        assert!(
+            res.is_ok(),
+            "every MCP tool maps to a place in the window: {res:?}"
+        );
+    }
+
+    #[test]
+    fn settings_page_is_the_preferences_target() {
+        let app = WinCraftApp::default();
+        assert_eq!(app.preferences_view(), Some(Page::Settings.index()));
+        assert_eq!(Page::from_index(Page::Settings.index()), Page::Settings);
     }
 
     #[test]
