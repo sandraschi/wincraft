@@ -212,6 +212,54 @@
     {
       "name": "win_fs_archive_extract",
       "description": "Extract an archive: ZIP natively (path-traversal guarded, overwrite flag), RAR/7z/tar through 7z.exe when installed else Windows tar.exe (bsdtar). Requires confirm=true."
+    },
+    {
+      "name": "win_fs_compress",
+      "description": "Compress or decompress a path: zip (native create/extract) or tar/gztar (Windows tar.exe). overwrite required to replace an existing destination. Requires confirm=true."
+    },
+    {
+      "name": "win_json",
+      "description": "JSON utilities: read (summary + value if small), validate, format, write, patch (RFC 7386 merge patch), extract_from_text. write/patch are confirm-gated and use atomic .bak writes."
+    },
+    {
+      "name": "win_sys_query",
+      "description": "Host queries: info (OS/CPU/RAM/uptime), memory, network adapters, performance counters snapshot, health checks, test_port (TCP connect + latency), wmi_query (WQL via CIM)."
+    },
+    {
+      "name": "win_proc_mgmt",
+      "description": "Process management: info (PID details: command line, exe, parent), resources (top processes by CPU/memory), kill (confirm-gated, protected allowlist via the RAM Weeder guard)."
+    },
+    {
+      "name": "win_env_vars",
+      "description": "Environment variables: list, get, set, delete for user or machine scope. set/delete require confirm=true."
+    },
+    {
+      "name": "win_firewall",
+      "description": "Windows Firewall rules (list with filter, add, delete) and network diagnostics (ipconfig, route, DNS servers). add/delete require confirm=true."
+    },
+    {
+      "name": "win_acl",
+      "description": "NTFS permissions via icacls: get, grant, revoke, inheritance (enable/disable/remove). Mutating ops require confirm=true."
+    },
+    {
+      "name": "win_task_admin",
+      "description": "Scheduled task management via schtasks: create (ONCE/DAILY/WEEKLY/MONTHLY/HOURLY/ONLOGON/ONSTART/ONIDLE), delete, run. Requires confirm=true. Listing stays in win_task_list."
+    },
+    {
+      "name": "win_reg_admin",
+      "description": "Registry administration: list_keys, delete (value or key), export to .reg, import from .reg. Mutating ops require confirm=true."
+    },
+    {
+      "name": "win_event_admin",
+      "description": "Event logs: query (channel, level, provider, limit), list_channels, export .evtx, clear (optional backup path). export/clear require confirm=true."
+    },
+    {
+      "name": "win_apps",
+      "description": "Installed programs: list (uninstall registry keys, filter, limit) and uninstall (runs the registered QuietUninstallString/UninstallString via cmd in the background). Uninstall requires confirm=true."
+    },
+    {
+      "name": "win_accounts",
+      "description": "Local users and groups via net.exe: list_users, list_groups, group_members, add_user, remove_user, set_password, manage_group (add/remove). Mutating ops require confirm=true."
     }
   ]
 }

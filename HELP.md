@@ -76,7 +76,7 @@ cargo run -p wincraft-mcp --bin wincraft -- compare-trees --path old --path2 new
 ```
 
 ### Model Context Protocol (MCP) Server
-WinCraft exposes 46 native tools over `stdio` for agent integration:
+WinCraft exposes 58 native tools over `stdio` for agent integration:
 ```powershell
 cargo run -p wincraft-mcp --bin wincraft -- mcp
 ```
