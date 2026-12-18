@@ -66,6 +66,7 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // the Admin portmanteau carries every admin flag
 enum Verb {
     /// Host summary: disks, processes, RAM weeder candidates, and PATH health
     Status,
@@ -139,10 +140,12 @@ enum Verb {
         #[arg(long, default_value_t = true)]
         skip_build_dirs: bool,
     },
-    /// Compute streaming FIPS 180-4 SHA-256 of a file
+    /// Compute a streaming file hash (sha256 default, or sha1 / md5)
     FsHash {
         #[arg(long)]
         path: PathBuf,
+        #[arg(long, default_value = "sha256")]
+        algorithm: String,
     },
     /// Search text files for a query string
     FsGrep {
@@ -491,6 +494,101 @@ enum Verb {
         #[arg(long, default_value_t = 500)]
         max_results: usize,
     },
+    /// Compress or decompress a path (zip | tar | gztar)
+    Compress {
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        archive_format: Option<String>,
+        #[arg(long)]
+        source: PathBuf,
+        #[arg(long)]
+        destination: PathBuf,
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// JSON utilities (--op read|validate|format|write|patch|extract_from_text)
+    Json {
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long)]
+        patch: Option<String>,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        compact: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Windows admin portmanteau: --area sys_query|proc_mgmt|env_vars|firewall|acl|task_admin|reg_admin|event_admin|apps|accounts --op <op>
+    Admin {
+        #[arg(long)]
+        area: String,
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        query: Option<String>,
+        #[arg(long)]
+        channel: Option<String>,
+        #[arg(long)]
+        key: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long)]
+        scope: Option<String>,
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+        #[arg(long)]
+        host: Option<String>,
+        #[arg(long)]
+        port: Option<u16>,
+        #[arg(long)]
+        pid: Option<u32>,
+        #[arg(long)]
+        timeout_ms: Option<u64>,
+        #[arg(long)]
+        limit: Option<usize>,
+        #[arg(long)]
+        level: Option<String>,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        action: Option<String>,
+        #[arg(long)]
+        spec: Option<String>,
+        #[arg(long)]
+        direction: Option<String>,
+        #[arg(long)]
+        protocol: Option<String>,
+        #[arg(long)]
+        local_port: Option<String>,
+        #[arg(long)]
+        schedule: Option<String>,
+        #[arg(long)]
+        command: Option<String>,
+        #[arg(long)]
+        start_time: Option<String>,
+        #[arg(long)]
+        start_date: Option<String>,
+        #[arg(long)]
+        password: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long)]
+        user: Option<String>,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// Start stdio JSON-RPC 2.0 MCP server
     Mcp,
 }
@@ -556,7 +654,13 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             path,
             skip_build_dirs,
         }),
-        Verb::FsHash { path } => Some(Command::FsHash { path }),
+        Verb::FsHash { path, algorithm } => {
+            if algorithm.eq_ignore_ascii_case("sha256") {
+                Some(Command::FsHash { path })
+            } else {
+                Some(Command::FsHashAlgo { path, algorithm })
+            }
+        }
         Verb::FsGrep {
             path,
             query,
@@ -910,6 +1014,106 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                 recursive: true,
                 max_results,
             },
+        }),
+        Verb::Compress {
+            op,
+            archive_format,
+            source,
+            destination,
+            overwrite,
+            confirm,
+        } => Some(Command::FsCompress {
+            operation: op,
+            format: archive_format.unwrap_or_default(),
+            source,
+            destination,
+            overwrite,
+            confirm,
+        }),
+        Verb::Json {
+            op,
+            path,
+            value,
+            patch,
+            text,
+            compact,
+            confirm,
+        } => Some(Command::WinJson {
+            args: wincraft_core::jsonops::JsonOpArgs {
+                operation: op,
+                path,
+                value: value
+                    .map(|v| serde_json::from_str(&v).unwrap_or(serde_json::Value::String(v))),
+                patch: patch.map(|v| serde_json::from_str(&v).unwrap_or(serde_json::Value::Null)),
+                text,
+                compact,
+                confirm,
+            },
+        }),
+        Verb::Admin {
+            area,
+            op,
+            query,
+            channel,
+            key,
+            name,
+            value,
+            scope,
+            path,
+            destination,
+            host,
+            port,
+            pid,
+            timeout_ms,
+            limit,
+            level,
+            provider,
+            action,
+            spec,
+            direction,
+            protocol,
+            local_port,
+            schedule,
+            command,
+            start_time,
+            start_date,
+            password,
+            group,
+            user,
+            confirm,
+        } => Some(Command::WinAdmin {
+            area,
+            args: Box::new(wincraft_core::winadmin::WinAdminArgs {
+                operation: op,
+                query,
+                channel,
+                key,
+                name,
+                value,
+                scope,
+                path,
+                destination,
+                host,
+                port,
+                pid,
+                timeout_ms,
+                limit,
+                level,
+                provider,
+                action,
+                spec,
+                direction,
+                protocol,
+                local_port,
+                schedule,
+                command,
+                start_time,
+                start_date,
+                password,
+                group,
+                user,
+                confirm,
+            }),
         }),
         Verb::Treemap { path, out } => Some(Command::TreemapHtml {
             path,
@@ -1284,7 +1488,7 @@ mod tests {
             .map(|a| a.len())
             .unwrap_or(0);
         assert_eq!(count, wincraft_core::tools_catalog().len());
-        assert_eq!(count, 46);
+        assert_eq!(count, 58);
     }
 
     #[test]

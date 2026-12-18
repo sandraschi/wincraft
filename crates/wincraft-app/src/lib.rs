@@ -362,6 +362,54 @@ pub const COVERAGE: &[(&str, &str)] = &[
         "win_fs_archive_extract",
         "Ctrl+K command palette form (confirm gate); FileOps archive inspect/create on the page",
     ),
+    (
+        "win_fs_compress",
+        "Ctrl+K command palette form (confirm gate)",
+    ),
+    (
+        "win_json",
+        "Ctrl+K command palette form (write/patch confirm gate)",
+    ),
+    (
+        "win_sys_query",
+        "Dashboard/Diagnostics via Ctrl+K command palette form",
+    ),
+    (
+        "win_proc_mgmt",
+        "RAM Weeder page (kill via Reap PID); Ctrl+K command palette form",
+    ),
+    (
+        "win_env_vars",
+        "Ctrl+K command palette form (set/delete confirm gate)",
+    ),
+    (
+        "win_firewall",
+        "Ctrl+K command palette form (add/delete confirm gate)",
+    ),
+    (
+        "win_acl",
+        "Ctrl+K command palette form (grant/revoke/inheritance confirm gate)",
+    ),
+    (
+        "win_task_admin",
+        "Ctrl+K command palette form (confirm gate)",
+    ),
+    (
+        "win_reg_admin",
+        "Ctrl+K command palette form (confirm gate)",
+    ),
+    (
+        "win_event_admin",
+        "Ctrl+K command palette form (export/clear confirm gate)",
+    ),
+    (
+        "win_apps",
+        "Ctrl+K command palette form (uninstall confirm gate)",
+    ),
+    (
+        "win_accounts",
+        "Ctrl+K command palette form (mutations confirm gate)",
+    ),
 ];
 
 #[derive(Debug, Clone)]
