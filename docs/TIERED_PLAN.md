@@ -57,4 +57,6 @@ Tracks `mcp-central-docs/projects/wincraft/HANDOVER_2026-12-16_2300_opencode_win
 - [x] **Phase E** (2026-12-18): `filesystem-mcp` (69a7af3) and `windows-operations-mcp` (2740223) got deprecation pointers, pushed, and archived on GitHub; ports 10742/10743/10748/10749 freed in WEBAPP_PORTS.md; FLEET_INDEX rows marked Archived -> wincraft.
 - [ ] **Phase E config repoint**: `fileops` / `winops` entries in Claude Desktop and opencode still launch the Python servers; switch them to the rebuilt `wincraft.exe mcp` after building the Phase B-D binary (not done - live tool surfaces change).
 - [ ] **Phase F**: `system-admin-mcp` (sysadminops) fold-in decision with Sandra.
+- [x] **FAR extras follow-up** (2026-12-18): archive extract tool (ZIP native; RAR/7z/tar via 7z.exe/tar.exe); Commander per-pane tabs, sortable columns (Name/Size/Modified/Links), Ctrl+click marks + Mark all/Clear, attribute/date set controls, split/combine panel, interactive compare copy sync; new Editor & Viewer page (Page 14: line-number viewer, editor with find/replace, confirm-gated Save, Undo last save).
 - [ ] Not ported from filesystem-mcp: `run_linter`, `validate_config`, generic `compress`/`decompress`, `agentic_file_workflow`.
+- [ ] Not built from FAR: temporary panel, column presets, FAR keyboard macro set, regex/mask multi-rename, non-UTF-8 encodings, archive panel browsing.

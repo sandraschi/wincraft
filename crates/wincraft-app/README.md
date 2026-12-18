@@ -4,7 +4,7 @@ Native pure-Rust Windows desktop studio (`eframe`/`egui` `0.37`) calling `wincra
 
 The window runs on the shared `craft-biz-ui` suite shell (`SuiteApp`): nav rail with Sidebar / Button bar / None modes, skins + Dark/Light, DE/EN chrome, menu bar, tabbed Help Center (embedded `HELP.md` + `docs/`), Ctrl+K command palette, shared chat dock, Ctrl+wheel zoom and `ui.json` settings. First run shows the welcome overlay (`src/welcome.rs`).
 
-## 13 Workstation Pages
+## 14 Workstation Pages
 
 1. **Host & Disks** - Volume overview, memory telemetry, and quick-jump drive action pills.
 2. **Processes & Ports** - Process table and `WEBAPP_PORTS.md`-correlated port map.
@@ -18,7 +18,8 @@ The window runs on the shared `craft-biz-ui` suite shell (`SuiteApp`): nav rail 
 10. **MFT Cushion Treemap** - Sub-second WizTree NTFS `$MFT` scanner, hierarchical cushion treemap with breadcrumb drill-down, interactive D3 browser export, and in-app **Relaunch as Admin** elevation.
 11. **Shell Console** - PowerShell or cmd.exe command runner through `win_shell_*`: working dir, timeout, Run locked until the Confirm gate is armed, stdout/stderr/exit-code/timeout output pane.
 12. **Settings** (Edit > Preferences target) - Read-Only and Confirm toggles, default view mode, export/brochure folders, treemap drive, LLM/MCP facts, welcome startup preference.
-13. **FAR Commander** - Dual panes with `L<n>` hard-link count, link target and highlight toggle; link dialog (Alt+F6: hard/symlink/junction); attributes/dates of the selection; multi-rename with preview and confirm-gated Apply; hex viewer; compare folders (size/mtime/hash). Per-pane tabs, temporary panel and column sorting are not built.
+13. **FAR Commander** - Tabbed dual panes with sortable columns (Name/Size/Modified/Links), `L<n>` hard-link count, link target and highlight toggle; Ctrl+click marks + Mark all/Clear; link dialog (Alt+F6: hard/symlink/junction); attribute and date get/set controls (confirm-gated); multi-rename with preview and confirm-gated Apply; split/combine panel; hex viewer; compare folders with per-row copy sync. Temporary panel and column presets are not built.
+14. **Editor & Viewer** - Line-number viewer and editor with local find/replace, confirm-gated Save (atomic `.bak`) and Undo last save; UTF-8 files.
 
 ## Menu Bar & Shortcuts
 

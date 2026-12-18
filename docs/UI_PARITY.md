@@ -21,6 +21,7 @@ Every page in `wincraft-app` calls `wincraft_core::dispatch` in-process (verifie
 | **10. MFT Cushion Treemap** | `Command::MftSearch`, `Command::DiskUsageMft`, `Command::TreemapHtml` + wiztree scan | (treemap UI) |
 | **11. Shell Console** | `Command::ShellPowershell`, `Command::ShellCmd` (Run locked until Confirm is armed) | `shell` |
 | **12. Settings** (Edit > Preferences target) | Read-Only / Confirm toggles, default view mode, folders, treemap drive, LLM/MCP facts, welcome preference | - |
-| **13. FAR Commander** | `Command::FsDir` (list_directory via `fs_list` with `nlink`/`link_target`), `Command::FsLink` (create_link dialog), `Command::FsGetAttributes`, `Command::FsGetDates`, `Command::FsMultiRename` (dry_run preview + apply), `Command::FsHex`, `Command::FsCompareTrees` | panes + dialogs |
+| **13. FAR Commander** | `Command::FsDir` (`fs_list` with `nlink`/`link_target`), `Command::FsLink` (create_link dialog), `Command::FsGetAttributes`/`FsSetAttributes`, `Command::FsGetDates`/`FsSetDates`, `Command::FsMultiRename` (dry_run preview + apply), `Command::FsSplit` (split/combine panel), `Command::FsHex`, `Command::FsCompareTrees` + `Command::FsFile copy_file` sync | panes (tabs, sortable columns, marks) + dialogs |
+| **14. Editor & Viewer** | `Command::FsFile` read_file / write_file / undo_edit | line-number viewer, editor, find/replace |
 
 First-run welcome overlay (`welcome.rs`, 3 starter actions) appears on view 1 until dismissed or the startup preference is turned off.

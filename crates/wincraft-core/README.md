@@ -2,7 +2,7 @@
 
 Pure-Rust, UI-agnostic Windows host diagnostics, RAM Weeder, Restart Manager file-lock inspector, streaming FileOps, NSSM-safe SysAdmin, and NTFS MFT storage engine.
 
-Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) execute every command (45 MCP tools) through `wincraft_core::dispatch(cmd, opts)` so CLI, MCP, and GUI never diverge. `mcp_tools.rs` holds `parse_mcp_tool_call` + `tools_json` shared by L2 and L3.
+Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) execute every command (46 MCP tools) through `wincraft_core::dispatch(cmd, opts)` so CLI, MCP, and GUI never diverge. `mcp_tools.rs` holds `parse_mcp_tool_call` + `tools_json` shared by L2 and L3.
 
 ## Modules
 
