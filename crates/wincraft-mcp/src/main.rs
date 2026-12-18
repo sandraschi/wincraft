@@ -407,6 +407,77 @@ enum Verb {
         #[arg(long, value_delimiter = ',')]
         exclude_log_levels: Vec<String>,
     },
+    /// FAR link operations (create_link, read_link, delete_link, link_info, find_hardlinked)
+    Link {
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        destination_path: Option<PathBuf>,
+        #[arg(long, default_value = "hard")]
+        link_type: String,
+        #[arg(long)]
+        recursive: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Multi-rename with preview (rule or --rename from=to); pass --apply to rename
+    Rename {
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        find: Option<String>,
+        #[arg(long)]
+        replace: Option<String>,
+        #[arg(long)]
+        filter: Option<String>,
+        #[arg(long, value_delimiter = ',')]
+        rename: Vec<String>,
+        #[arg(long)]
+        recursive: bool,
+        #[arg(long)]
+        case_sensitive: bool,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Split a file into numbered parts or combine parts back
+    Split {
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        destination_path: Option<PathBuf>,
+        #[arg(long, default_value_t = 0)]
+        part_size: u64,
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Hex + ASCII dump of a file range
+    Hex {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        offset: u64,
+        #[arg(long, default_value_t = 256)]
+        length: usize,
+    },
+    /// Compare two directory trees (size | mtime | hash)
+    CompareTrees {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        path2: PathBuf,
+        #[arg(long, default_value = "size")]
+        mode: String,
+        #[arg(long, default_value_t = 500)]
+        max_results: usize,
+    },
     /// Start stdio JSON-RPC 2.0 MCP server
     Mcp,
 }
@@ -718,6 +789,100 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                 end_time,
                 log_levels,
                 exclude_log_levels,
+            },
+        }),
+        Verb::Link {
+            op,
+            path,
+            destination_path,
+            link_type,
+            recursive,
+            confirm,
+        } => Some(Command::FsLink {
+            args: wincraft_core::links::LinkOpArgs {
+                operation: op,
+                path,
+                destination_path,
+                link_type,
+                recursive,
+                confirm,
+            },
+        }),
+        Verb::Rename {
+            path,
+            find,
+            replace,
+            filter,
+            rename,
+            recursive,
+            case_sensitive,
+            apply,
+            confirm,
+        } => {
+            let renames = rename
+                .iter()
+                .filter_map(|raw| {
+                    raw.split_once('=')
+                        .map(|(f, t)| wincraft_core::farops::RenamePair {
+                            from: f.trim().to_string(),
+                            to: t.trim().to_string(),
+                        })
+                })
+                .collect();
+            Some(Command::FsMultiRename {
+                args: wincraft_core::farops::RenameArgs {
+                    path,
+                    renames,
+                    find,
+                    replace,
+                    filter,
+                    recursive,
+                    case_sensitive,
+                    dry_run: !apply,
+                    confirm,
+                },
+            })
+        }
+        Verb::Split {
+            op,
+            path,
+            destination_path,
+            part_size,
+            overwrite,
+            confirm,
+        } => Some(Command::FsSplit {
+            args: wincraft_core::farops::SplitArgs {
+                operation: op,
+                path: Some(path),
+                destination_path,
+                part_size_bytes: part_size,
+                overwrite,
+                confirm,
+            },
+        }),
+        Verb::Hex {
+            path,
+            offset,
+            length,
+        } => Some(Command::FsHex {
+            args: wincraft_core::farops::HexArgs {
+                path: Some(path),
+                offset,
+                length,
+            },
+        }),
+        Verb::CompareTrees {
+            path,
+            path2,
+            mode,
+            max_results,
+        } => Some(Command::FsCompareTrees {
+            args: wincraft_core::farops::CompareTreesArgs {
+                path: Some(path),
+                path2: Some(path2),
+                mode,
+                recursive: true,
+                max_results,
             },
         }),
         Verb::Treemap { path, out } => Some(Command::TreemapHtml {
@@ -1093,7 +1258,7 @@ mod tests {
             .map(|a| a.len())
             .unwrap_or(0);
         assert_eq!(count, wincraft_core::tools_catalog().len());
-        assert_eq!(count, 40);
+        assert_eq!(count, 45);
     }
 
     #[test]

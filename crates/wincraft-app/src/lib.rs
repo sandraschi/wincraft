@@ -324,6 +324,17 @@ pub const COVERAGE: &[(&str, &str)] = &[
         "win_fs_search",
         "Ctrl+K command palette form; FileOps page for text search",
     ),
+    (
+        "win_fs_link",
+        "Ctrl+K command palette form; FileOps directory list shows link fields",
+    ),
+    (
+        "win_fs_multi_rename",
+        "Ctrl+K command palette form (dry-run then confirm)",
+    ),
+    ("win_fs_split", "Ctrl+K command palette form (confirm gate)"),
+    ("win_fs_hex", "Ctrl+K command palette form"),
+    ("win_fs_compare_trees", "Ctrl+K command palette form"),
 ];
 
 #[derive(Debug, Clone)]
