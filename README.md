@@ -80,7 +80,7 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 - **Pagination:** Configurable page size (`10`, `25`, `50`, `100` in UI; `--page <N> --page-size <N>` in CLI) with `<< First`, `< Prev`, `Page X / Y`, `Next >`, `Last >>`.
 - **Export (`CSV`, `MD`, `TXT`, `JSON`):** One-click export buttons in `wincraft-app` (`exports/<dataset>_<timestamp>.<ext>`) and `--export <path>` on any CLI verb.
 
-## 40 MCP Tools (`wincraft mcp` on stdio)
+## 45 MCP Tools (`wincraft mcp` on stdio)
 
 | Domain | Tools |
 |---|---|
@@ -94,13 +94,16 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 | **Shell** | `win_shell_powershell`, `win_shell_cmd` (working directory, timeout 1-300 s, stdin, stdout/stderr capture, truncation, exit code; `confirm=true`) |
 | **File Metadata** | `win_fs_get_attributes` / `win_fs_set_attributes` (readonly, hidden, system, archive, temporary, offline, encrypted), `win_fs_get_dates` / `win_fs_set_dates` (created, modified, accessed as RFC 3339 UTC) |
 | **File Ops (filesystem-mcp port)** | `win_fs_file` (operation: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit), `win_fs_dir` (list_directory, create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory), `win_fs_search` (count_pattern, search_files, compare_files, extract_log_lines, find_todos, find_symbols, validate_json, analyze_project) |
+| **FAR-derived ops** | `win_fs_link` (create_link hard/symlink/junction, read_link, delete_link, link_info, find_hardlinked), `win_fs_multi_rename` (rule or explicit pairs, dry_run preview), `win_fs_split` (split/combine `.partNNN`), `win_fs_hex` (hex + ASCII dump), `win_fs_compare_trees` (size / mtime / hash); `fs_list` entries carry `nlink`, `is_symlink`, `link_target` |
 
 ## Feature matrix
 
 | Area | Status | Notes |
 |---|---|---|
 | CLI (`wincraft` verbs for every tool, Cards/List/JSON, filter/sort/page/export) | Implemented | `cargo run -p wincraft-mcp --bin wincraft -- --help` |
-| MCP stdio (`wincraft mcp`, 40 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
+| MCP stdio (`wincraft mcp`, 45 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
+| FAR-derived backend (`win_fs_link`, `win_fs_multi_rename`, `win_fs_split`, `win_fs_hex`, `win_fs_compare_trees`) | Implemented | Links (hard, symlink, NTFS junction; `delete_link` removes the link only), `nlink`/`link_target` in info and `fs_list`, hard-link groups, multi-rename with dry-run plan and two-phase swap staging, split/combine with `.partNNN`, hex dump, tree compare by size/mtime/SHA-256; CLI `link`, `rename`, `split`, `hex`, `compare-trees` |
+| FAR UI modes (dual-pane commander, link dialog, multi-rename dialog, hex viewer, folder-compare view, highlight rules) | Partial | Backend lives in the tools/CLI; the egui window reaches them through Ctrl+K palette forms and the FileOps page link columns - dedicated FAR-style pages/dialogs are the next UI step |
 | File/dir/search ops from filesystem-mcp (`win_fs_file`, `win_fs_dir`, `win_fs_search`) | Implemented | Read/write/edit/delete/move/copy/info/lines/head/tail/read_multiple/append/touch/undo_edit; list/create/remove/tree/find_empty/copy_tree/move_directory; count_pattern/search_files/compare_files (unified diff)/extract_log_lines/find_todos/find_symbols/validate_json/analyze_project. Atomic LF writes (temp + rename), per-path lock, `.bak` before write/edit; mutating ops confirm-gated; CLI `wincraft file|dir|search --op ...` |
 | FileOps UI + remaining filesystem-mcp ops (compress/decompress, run_linter, validate_config) | Partial | File/dir/search ops reachable through Ctrl+K palette forms; webapp-only `run_linter`, `validate_config`, `compress`/`decompress` not ported (archive_create/inspect cover zip) |
 | Shell console (`win_shell_powershell`, `win_shell_cmd`) | Implemented | Page 11 Shell Console (PowerShell or cmd, working dir, timeout 1-300 s, Run locked until Confirm is armed), CLI `wincraft shell --shell powershell|cmd --command ... --confirm`, timeout kill, truncated stdout/stderr, exit code |

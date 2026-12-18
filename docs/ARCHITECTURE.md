@@ -22,6 +22,9 @@ the CLI, the MCP server and the desktop window all route through `wincraft_core:
 - `fileapi.rs` -- `file_ops` port: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit. Atomic writes (temp sibling + rename), per-path in-process lock, LF normalisation, `.bak` before write/edit; UTF-8 text.
 - `dirapi.rs` -- `dir_ops` port: list_directory (delegates `fs_list`), create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory; shared `walk_files` and case-insensitive `glob_match`.
 - `searchapi.rs` -- `search_ops` port: count_pattern, search_files (filename glob), compare_files (LCS unified diff), extract_log_lines (levels + ISO time bounds), find_todos, find_symbols (declaration scanner), validate_json, analyze_project.
+- `links.rs` -- FAR-derived links: create_link (hard via `fs::hard_link`, symlink via `std::os::windows::fs::symlink_*`, junction via `mklink /J`), read_link, delete_link (removes the link only; never real files), link_info (`nlink`, `link_target`, kind), find_hardlinked (Win32 `GetFileInformationByHandle`: volume serial + file index + nNumberOfLinks).
+- `farops.rs` -- FAR-derived ops: multi_rename (rule or explicit pairs, dry_run preview, two-phase staging for swaps, conflict refusal), hex_dump (up to 4096 bytes), split/combine (`<name>.partNNN`, atomic combine), compare_trees (size / mtime / SHA-256).
+- `fileops.rs` `FileEntry` carries `nlink`, `is_symlink` and `link_target` alongside name/size/date.
 - `sysadmin.rs` -- service list/control (NSSM-safe `sc.exe`), startup items, scheduled tasks, registry read/write (`.reg` backup), event log tail, environment audit.
 - `proc_ports.rs` -- process list and TCP/UDP port map correlated with the fleet `WEBAPP_PORTS.md` when `WINCRAFT_PORTS_DOC` points at it.
 - `locks.rs` -- Windows Restart Manager (`rstrtmgr.dll`) file-lock inspector.
@@ -68,7 +71,7 @@ The app supplies, through `SuiteApp`:
 - `chat() == true` -> the shared chat dock; LLM provider settings are the shell's
   Window > LLM & Settings panel.
 
-`COVERAGE` lists a window location for every one of the 40 tools; the test
+`COVERAGE` lists a window location for every one of the 45 tools; the test
 `every_mcp_tool_has_a_window_entry` fails when a tool has no entry or an entry names a tool that
 no longer exists.
 

@@ -64,10 +64,18 @@ cargo run -p wincraft-mcp --bin wincraft -- file --op edit_file --path notes.txt
 cargo run -p wincraft-mcp --bin wincraft -- dir --op directory_tree --path . --max-depth 3
 cargo run -p wincraft-mcp --bin wincraft -- search --op find_todos --path crates
 cargo run -p wincraft-mcp --bin wincraft -- search --op compare_files --path a.txt --path2 b.txt
+
+# FAR-derived ops: links, multi-rename preview/apply, hex, split/combine, tree compare
+cargo run -p wincraft-mcp --bin wincraft -- link --op create_link --path orig.txt --destination-path copy.txt --link-type hard --confirm
+cargo run -p wincraft-mcp --bin wincraft -- link --op find_hardlinked --path . --recursive
+cargo run -p wincraft-mcp --bin wincraft -- rename --path . --recursive --find ".txt" --replace ".log"          # preview
+cargo run -p wincraft-mcp --bin wincraft -- rename --path . --recursive --find ".txt" --replace ".log" --apply --confirm
+cargo run -p wincraft-mcp --bin wincraft -- hex --path Cargo.toml --offset 0 --length 64
+cargo run -p wincraft-mcp --bin wincraft -- compare-trees --path old --path2 new --mode hash
 ```
 
 ### Model Context Protocol (MCP) Server
-WinCraft exposes 40 native tools over `stdio` for agent integration:
+WinCraft exposes 45 native tools over `stdio` for agent integration:
 ```powershell
 cargo run -p wincraft-mcp --bin wincraft -- mcp
 ```

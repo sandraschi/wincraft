@@ -188,6 +188,26 @@
     {
       "name": "win_fs_search",
       "description": "Portmanteau search_ops: count_pattern, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, analyze_project."
+    },
+    {
+      "name": "win_fs_link",
+      "description": "FAR-derived link operations: create_link (hard, symlink or NTFS junction), read_link, delete_link (removes the link only), link_info (kind, nlink, link_target), find_hardlinked (files grouped by volume serial + file index). Mutating operations require confirm=true."
+    },
+    {
+      "name": "win_fs_multi_rename",
+      "description": "FAR multi-rename: rule (find/replace on file names, optional filter glob, case_sensitive) or explicit renames, with dry_run preview (default true). Applying (dry_run=false) requires confirm=true; swaps are handled through staging; conflicts refuse the batch."
+    },
+    {
+      "name": "win_fs_split",
+      "description": "Split a file into numbered parts (<name>.part001...) or combine parts back into one file. Requires confirm=true; overwrite=true allows replacing existing parts/destination."
+    },
+    {
+      "name": "win_fs_hex",
+      "description": "Hex + ASCII dump of up to 4096 bytes at an offset (FAR hex viewer backend)."
+    },
+    {
+      "name": "win_fs_compare_trees",
+      "description": "Compare two directory trees by size, mtime or SHA-256 content hash: only_in_left, only_in_right, different, identical counts (FAR folder compare backend)."
     }
   ]
 }
