@@ -7,7 +7,7 @@
 
 Pure-Rust Windows host, RAM Weeder, Restart Manager file-lock inspector, high-speed FileOps, and NSSM-safe SysAdmin studio (`v0.3.0`).
 
-Subsumes `windows-operations-mcp`, `system-admin-mcp` (RAM Weeder), `sysinternals-mcp`, `filesystem-mcp`, `winrar-mcp`, the retired Python `filecraft` scaffold, and the vendored WizTree NTFS MFT engine (`wiztree`) for sub-second search and hierarchical enveloping cushion treemaps into one zero-tax ArtCraft 3-tier workspace (`wincraft-core`, `wincraft-mcp`, `wincraft-app`).
+Subsumes `windows-operations-mcp` (archived 2026-12-18 -> wincraft), `system-admin-mcp` (RAM Weeder), `sysinternals-mcp`, `filesystem-mcp` (archived 2026-12-18 -> wincraft), `winrar-mcp`, the retired Python `filecraft` scaffold, and the vendored WizTree NTFS MFT engine (`wiztree`) for sub-second search and hierarchical enveloping cushion treemaps into one zero-tax ArtCraft 3-tier workspace (`wincraft-core`, `wincraft-mcp`, `wincraft-app`).
 
 ## Preview
 
