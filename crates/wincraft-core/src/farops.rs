@@ -1,0 +1,767 @@
+//! FAR-Manager-derived operations: multi-rename with dry-run preview, hex
+//! dump, file split/combine, and directory-tree comparison (size / mtime / hash).
+
+use crate::dirapi::{glob_match, walk_files};
+use crate::hash::sha256_file;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RenamePair {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RenameArgs {
+    pub path: Option<PathBuf>,
+    pub renames: Vec<RenamePair>,
+    pub find: Option<String>,
+    pub replace: Option<String>,
+    pub filter: Option<String>,
+    pub recursive: bool,
+    pub case_sensitive: bool,
+    pub dry_run: bool,
+    pub confirm: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SplitArgs {
+    pub operation: String,
+    pub path: Option<PathBuf>,
+    pub destination_path: Option<PathBuf>,
+    pub part_size_bytes: u64,
+    pub overwrite: bool,
+    pub confirm: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HexArgs {
+    pub path: Option<PathBuf>,
+    pub offset: u64,
+    pub length: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CompareTreesArgs {
+    pub path: Option<PathBuf>,
+    pub path2: Option<PathBuf>,
+    pub mode: String,
+    pub recursive: bool,
+    pub max_results: usize,
+}
+
+fn require_path<'a>(p: &'a Option<PathBuf>, what: &str) -> Result<&'a Path, String> {
+    p.as_deref().ok_or_else(|| format!("Missing '{what}'"))
+}
+
+/// Replace every occurrence; case-insensitive mode folds only the comparison.
+fn replace_rule(name: &str, find: &str, replace: &str, case_sensitive: bool) -> String {
+    if find.is_empty() {
+        return name.to_string();
+    }
+    if case_sensitive {
+        return name.replace(find, replace);
+    }
+    let lower_name = name.to_lowercase();
+    let lower_find = find.to_lowercase();
+    let mut out = String::new();
+    let mut cursor = 0usize;
+    while let Some(pos) = lower_name[cursor..].find(&lower_find) {
+        let start = cursor + pos;
+        out.push_str(&name[cursor..start]);
+        out.push_str(replace);
+        cursor = start + lower_find.len();
+    }
+    out.push_str(&name[cursor..]);
+    out
+}
+
+fn valid_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.eq_ignore_ascii_case(".")
+        && !name.eq_ignore_ascii_case("..")
+        && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+}
+
+/// Plan and optionally apply a multi-rename.
+pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
+    let (base, sources): (PathBuf, Vec<PathBuf>) = if !args.renames.is_empty() {
+        let base = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
+        (base.clone(), Vec::new())
+    } else {
+        let base = require_path(&args.path, "path")?.to_path_buf();
+        if !base.is_dir() {
+            return Err(format!("Not a directory: {}", base.display()));
+        }
+        let find = args
+            .find
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Missing 'find' (or pass explicit renames)".to_string())?;
+        let _ = find;
+        let files = if args.recursive {
+            walk_files(&base, true, false, true)
+        } else {
+            let mut v: Vec<PathBuf> = fs::read_dir(&base)
+                .map_err(|e| format!("Failed to read {}: {e}", base.display()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && !p.is_symlink())
+                .collect();
+            v.sort();
+            v
+        };
+        (base.clone(), files)
+    };
+
+    // Build (from_path, to_path) pairs.
+    let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+    if !args.renames.is_empty() {
+        for r in &args.renames {
+            let from = if Path::new(&r.from).is_absolute() {
+                PathBuf::from(&r.from)
+            } else {
+                base.join(&r.from)
+            };
+            let to = if Path::new(&r.to).is_absolute() {
+                PathBuf::from(&r.to)
+            } else {
+                from.parent().unwrap_or(&base).join(&r.to)
+            };
+            if !from.exists() {
+                return Err(format!("Source does not exist: {}", from.display()));
+            }
+            if let Some(name) = to.file_name().and_then(|n| n.to_str()) {
+                if !valid_file_name(name) {
+                    return Err(format!("Invalid target name: {name}"));
+                }
+            } else {
+                return Err(format!("Invalid target path: {}", to.display()));
+            }
+            pairs.push((from, to));
+        }
+    } else {
+        let find = args.find.as_deref().unwrap_or("");
+        let replace = args.replace.as_deref().unwrap_or("");
+        for src in &sources {
+            let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if let Some(flt) = args.filter.as_deref() {
+                if !glob_match(flt, name) {
+                    continue;
+                }
+            }
+            let new_name = replace_rule(name, find, replace, args.case_sensitive);
+            if new_name == name {
+                continue;
+            }
+            if !valid_file_name(&new_name) {
+                return Err(format!(
+                    "Rule produces an invalid file name '{new_name}' from '{name}'"
+                ));
+            }
+            let parent = src.parent().unwrap_or(&base).to_path_buf();
+            pairs.push((src.clone(), parent.join(new_name)));
+        }
+    }
+
+    if pairs.is_empty() {
+        return Ok(json!({
+            "dry_run": args.dry_run,
+            "count": 0,
+            "changed": 0,
+            "conflicts": 0,
+            "message": "No files match the rename rule",
+            "plan": [],
+        }));
+    }
+
+    let source_set: BTreeSet<PathBuf> = pairs.iter().map(|(f, _)| f.clone()).collect();
+    let mut target_seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut plan: Vec<Value> = Vec::new();
+    let mut conflict_count = 0usize;
+    for (from, to) in &pairs {
+        let mut conflict = false;
+        let mut reason = None;
+        if from == to {
+            reason = Some("unchanged");
+        } else if to.exists() && !source_set.contains(to) {
+            conflict = true;
+            reason = Some("destination exists");
+        }
+        let key = to.display().to_string().to_lowercase();
+        let seen = target_seen.entry(key).or_insert(0);
+        *seen += 1;
+        if *seen > 1 {
+            conflict = true;
+            reason = Some("duplicate destination");
+        }
+        if conflict {
+            conflict_count += 1;
+        }
+        plan.push(json!({
+            "from": from.display().to_string(),
+            "to": to.display().to_string(),
+            "changed": from != to,
+            "conflict": conflict,
+            "reason": reason,
+        }));
+    }
+
+    if args.dry_run {
+        return Ok(json!({
+            "dry_run": true,
+            "count": pairs.len(),
+            "changed": pairs.iter().filter(|(f, t)| f != t).count(),
+            "conflicts": conflict_count,
+            "conflict_free": conflict_count == 0,
+            "plan": plan,
+        }));
+    }
+    if conflict_count > 0 {
+        return Err(format!(
+            "Refusing to rename: {conflict_count} conflict(s); run with dry_run=true to inspect the plan"
+        ));
+    }
+
+    // Two-phase rename through unique temp names so swaps (a->b, b->a) work.
+    let mut temps: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (idx, (from, to)) in pairs.iter().enumerate() {
+        if from == to {
+            continue;
+        }
+        let tmp = from
+            .parent()
+            .unwrap_or(&base)
+            .join(format!(".wincraft_rename_{}-{idx}.tmp", std::process::id()));
+        fs::rename(from, &tmp)
+            .map_err(|e| format!("Failed to stage rename of {}: {e}", from.display()))?;
+        temps.push((tmp, to.clone()));
+    }
+    let mut renamed = 0usize;
+    for (tmp, to) in &temps {
+        fs::rename(tmp, to)
+            .map_err(|e| format!("Failed to complete rename to {}: {e}", to.display()))?;
+        renamed += 1;
+    }
+    Ok(json!({
+        "dry_run": false,
+        "count": pairs.len(),
+        "renamed": renamed,
+        "plan": plan,
+    }))
+}
+
+/// Hex + ASCII dump of up to 4096 bytes starting at `offset`.
+pub fn hex_dump(path: &Path, offset: u64, length: usize) -> Result<Value, String> {
+    if !path.is_file() {
+        return Err(format!("Not a file: {}", path.display()));
+    }
+    let file_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let len = if length == 0 { 256 } else { length.min(4096) };
+    let mut file =
+        File::open(path).map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("Seek failed: {e}"))?;
+    let mut buf = vec![0u8; len];
+    let n = file
+        .read(&mut buf)
+        .map_err(|e| format!("Read failed: {e}"))?;
+    buf.truncate(n);
+    let mut rows: Vec<Value> = Vec::new();
+    let mut text = String::new();
+    for (row_idx, chunk) in buf.chunks(16).enumerate() {
+        let row_offset = offset + (row_idx * 16) as u64;
+        let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
+        let ascii: String = chunk
+            .iter()
+            .map(|&b| {
+                if (0x20..=0x7e).contains(&b) {
+                    b as char
+                } else {
+                    '.'
+                }
+            })
+            .collect();
+        let hex_str = hex.join(" ");
+        text.push_str(&format!("{row_offset:08x}  {hex_str:<47}  {ascii}\n"));
+        rows.push(json!({"offset": row_offset, "hex": hex_str, "ascii": ascii}));
+    }
+    Ok(json!({
+        "path": path.display().to_string(),
+        "offset": offset,
+        "bytes_read": n,
+        "file_size": file_size,
+        "hex": text,
+        "rows": rows,
+    }))
+}
+
+fn part_path(prefix: &Path, index: usize, width: usize) -> PathBuf {
+    let name = prefix
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".to_string());
+    let parent = prefix.parent().unwrap_or_else(|| Path::new("."));
+    parent.join(format!("{name}.part{index:0width$}"))
+}
+
+fn split_file(
+    path: &Path,
+    prefix: &Path,
+    part_size: u64,
+    overwrite: bool,
+) -> Result<Value, String> {
+    if !path.is_file() {
+        return Err(format!("Not a file: {}", path.display()));
+    }
+    let size = if part_size == 0 {
+        10 * 1024 * 1024
+    } else {
+        part_size
+    };
+    let total = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if total <= size {
+        return Err(format!(
+            "File is {total} bytes, not larger than part size {size}; nothing to split"
+        ));
+    }
+    let count = total.div_ceil(size);
+    let width = count.to_string().len().max(3);
+    // Pre-flight: check for existing parts.
+    for i in 1..=count {
+        let p = part_path(prefix, i as usize, width);
+        if p.exists() && !overwrite {
+            return Err(format!(
+                "Part already exists: {} (pass overwrite=true)",
+                p.display()
+            ));
+        }
+    }
+    let mut input =
+        File::open(path).map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
+    let mut parts: Vec<Value> = Vec::new();
+    let mut remaining = total;
+    for i in 1..=(count as usize) {
+        let want = remaining.min(size) as usize;
+        let mut buf = vec![0u8; want];
+        input
+            .read_exact(&mut buf)
+            .map_err(|e| format!("Failed to read chunk {i}: {e}"))?;
+        let p = part_path(prefix, i, width);
+        let mut out =
+            File::create(&p).map_err(|e| format!("Failed to create {}: {e}", p.display()))?;
+        out.write_all(&buf)
+            .map_err(|e| format!("Failed to write {}: {e}", p.display()))?;
+        remaining -= want as u64;
+        parts.push(json!({
+            "path": p.display().to_string(),
+            "bytes": buf.len(),
+        }));
+    }
+    Ok(json!({
+        "source": path.display().to_string(),
+        "prefix": prefix.display().to_string(),
+        "part_size_bytes": size,
+        "part_count": parts.len(),
+        "total_bytes": total,
+        "parts": parts,
+    }))
+}
+
+fn find_parts(prefix: &Path) -> Result<Vec<PathBuf>, String> {
+    let parent = prefix
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = prefix
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let stem = format!("{name}.part");
+    let mut parts: Vec<PathBuf> = fs::read_dir(parent)
+        .map_err(|e| format!("Failed to read {}: {e}", parent.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let fname = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            fname
+                .strip_prefix(&stem)
+                .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+        })
+        .collect();
+    parts.sort();
+    Ok(parts)
+}
+
+fn combine_parts(prefix: &Path, dest: &Path, overwrite: bool) -> Result<Value, String> {
+    let parts = find_parts(prefix)?;
+    if parts.is_empty() {
+        return Err(format!(
+            "No parts found for {} (expected {}.partNNN files)",
+            prefix.display(),
+            prefix.display()
+        ));
+    }
+    if dest.exists() && !overwrite {
+        return Err(format!(
+            "Destination exists: {} (pass overwrite=true)",
+            dest.display()
+        ));
+    }
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+    }
+    let tmp = dest.with_extension(format!(
+        "{}.wincraft_join.tmp",
+        dest.extension().and_then(|e| e.to_str()).unwrap_or("bin")
+    ));
+    let mut out = File::create(&tmp).map_err(|e| format!("Failed to create temp file: {e}"))?;
+    let mut total = 0u64;
+    for p in &parts {
+        let mut f = File::open(p).map_err(|e| format!("Failed to open {}: {e}", p.display()))?;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)
+            .map_err(|e| format!("Failed to read {}: {e}", p.display()))?;
+        out.write_all(&buf)
+            .map_err(|e| format!("Failed to write joined data: {e}"))?;
+        total += buf.len() as u64;
+    }
+    drop(out);
+    if dest.exists() && overwrite {
+        fs::remove_file(dest).map_err(|e| format!("Failed to replace {}: {e}", dest.display()))?;
+    }
+    fs::rename(&tmp, dest).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Failed to finalize {}: {e}", dest.display())
+    })?;
+    Ok(json!({
+        "destination": dest.display().to_string(),
+        "parts_used": parts.len(),
+        "files": parts.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "total_bytes": total,
+    }))
+}
+
+pub fn split_op(args: &SplitArgs) -> Result<Value, String> {
+    let path = require_path(&args.path, "path")?;
+    match args.operation.as_str() {
+        "split" | "split_file" => {
+            let prefix = args.destination_path.as_deref().unwrap_or(path);
+            split_file(path, prefix, args.part_size_bytes, args.overwrite)
+        }
+        "combine" | "combine_files" | "join" => {
+            let dest = args.destination_path.as_deref().unwrap_or(path);
+            if dest == path {
+                // Rebuilding in place: allow overwrite by default when dest == prefix.
+                return combine_parts(path, dest, true);
+            }
+            combine_parts(path, dest, args.overwrite)
+        }
+        other => Err(format!(
+            "Unknown split operation '{other}' (split, combine)"
+        )),
+    }
+}
+
+fn mtime_secs(meta: &fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn collect_tree(root: &Path) -> BTreeMap<String, fs::Metadata> {
+    let mut map = BTreeMap::new();
+    for f in walk_files(root, true, false, true) {
+        let Ok(meta) = fs::metadata(&f) else {
+            continue;
+        };
+        if let Ok(rel) = f.strip_prefix(root) {
+            map.insert(rel.display().to_string(), meta);
+        }
+    }
+    map
+}
+
+/// Compare two directory trees by file size, mtime or SHA-256 content hash.
+pub fn compare_trees(args: &CompareTreesArgs) -> Result<Value, String> {
+    let left = require_path(&args.path, "path")?;
+    let right = require_path(&args.path2, "path2")?;
+    if !left.is_dir() {
+        return Err(format!("Not a directory: {}", left.display()));
+    }
+    if !right.is_dir() {
+        return Err(format!("Not a directory: {}", right.display()));
+    }
+    let mode = match args.mode.as_str() {
+        "" | "size" => "size",
+        "mtime" | "time" => "mtime",
+        "hash" | "sha256" => "hash",
+        other => {
+            return Err(format!(
+                "Unknown compare mode '{other}' (size, mtime, hash)"
+            ))
+        }
+    };
+    let cap = if args.max_results == 0 {
+        500
+    } else {
+        args.max_results
+    };
+    let lmap = collect_tree(left);
+    let rmap = collect_tree(right);
+    let mut only_left: Vec<String> = Vec::new();
+    let mut only_right: Vec<String> = Vec::new();
+    let mut different: Vec<Value> = Vec::new();
+    let mut same = 0usize;
+    let mut total_diff = 0usize;
+    for (rel, lmeta) in &lmap {
+        match rmap.get(rel) {
+            None => only_left.push(rel.clone()),
+            Some(rmeta) => {
+                let differs = match mode {
+                    "size" => lmeta.len() != rmeta.len(),
+                    "mtime" => mtime_secs(lmeta) != mtime_secs(rmeta),
+                    _ => {
+                        let lh = sha256_file(&left.join(rel)).ok().map(|(h, _)| h);
+                        let rh = sha256_file(&right.join(rel)).ok().map(|(h, _)| h);
+                        lh != rh
+                    }
+                };
+                if differs {
+                    total_diff += 1;
+                    if different.len() < cap {
+                        different.push(json!({
+                            "path": rel,
+                            "left_size": lmeta.len(),
+                            "right_size": rmeta.len(),
+                            "left_mtime": mtime_secs(lmeta),
+                            "right_mtime": mtime_secs(rmeta),
+                        }));
+                    }
+                } else {
+                    same += 1;
+                }
+            }
+        }
+    }
+    for rel in rmap.keys() {
+        if !lmap.contains_key(rel) {
+            only_right.push(rel.clone());
+        }
+    }
+    let truncate_list = |mut v: Vec<String>| -> (Vec<String>, bool) {
+        let cut = v.len() > cap;
+        v.truncate(cap);
+        (v, cut)
+    };
+    let (ol, ol_cut) = truncate_list(only_left);
+    let (or, or_cut) = truncate_list(only_right);
+    Ok(json!({
+        "left": left.display().to_string(),
+        "right": right.display().to_string(),
+        "mode": mode,
+        "files_left": lmap.len(),
+        "files_right": rmap.len(),
+        "identical": same,
+        "different_count": total_diff,
+        "only_in_left_count": ol.len(),
+        "only_in_right_count": or.len(),
+        "truncated": ol_cut || or_cut || total_diff > different.len(),
+        "only_in_left": ol,
+        "only_in_right": or,
+        "different": different,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_rule_is_case_insensitive_when_asked() {
+        assert_eq!(
+            replace_rule("My File.TXT", "file", "doc", false),
+            "My doc.TXT"
+        );
+        assert_eq!(
+            replace_rule("My File.TXT", "File", "Doc", true),
+            "My Doc.TXT"
+        );
+        assert_eq!(replace_rule("a-a-a", "a", "b", true), "b-b-b");
+    }
+
+    #[test]
+    fn multi_rename_dry_run_then_apply() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        for n in ["a.txt", "b.txt", "note.md"] {
+            assert!(fs::write(tmp.path().join(n), b"x").is_ok());
+        }
+        let mut args = RenameArgs {
+            path: Some(tmp.path().to_path_buf()),
+            find: Some(".txt".to_string()),
+            replace: Some(".log".to_string()),
+            filter: Some("*.txt".to_string()),
+            dry_run: true,
+            ..Default::default()
+        };
+        let preview = multi_rename(&args).unwrap_or_else(|_| json!({}));
+        assert_eq!(preview["count"], json!(2));
+        assert_eq!(preview["conflicts"], json!(0));
+        assert!(
+            tmp.path().join("a.txt").is_file(),
+            "dry run changes nothing"
+        );
+
+        args.dry_run = false;
+        let applied = multi_rename(&args).unwrap_or_else(|_| json!({}));
+        assert_eq!(applied["renamed"], json!(2));
+        assert!(tmp.path().join("a.log").is_file());
+        assert!(!tmp.path().join("a.txt").exists());
+
+        // Explicit swap works through the two-phase staging.
+        let swap = RenameArgs {
+            renames: vec![
+                RenamePair {
+                    from: "a.log".into(),
+                    to: "b.log".into(),
+                },
+                RenamePair {
+                    from: "b.log".into(),
+                    to: "a.log".into(),
+                },
+            ],
+            path: Some(tmp.path().to_path_buf()),
+            dry_run: false,
+            ..Default::default()
+        };
+        assert!(fs::write(tmp.path().join("a.log"), b"A").is_ok());
+        assert!(fs::write(tmp.path().join("b.log"), b"B").is_ok());
+        let swapped = multi_rename(&swap).unwrap_or_else(|_| json!({}));
+        assert_eq!(swapped["renamed"], json!(2));
+        assert_eq!(fs::read(tmp.path().join("a.log")).unwrap_or_default(), b"B");
+        assert_eq!(fs::read(tmp.path().join("b.log")).unwrap_or_default(), b"A");
+
+        // Conflict: renaming onto an existing unrelated file is refused on apply.
+        let conflict = RenameArgs {
+            path: Some(tmp.path().to_path_buf()),
+            find: Some("a.log".into()),
+            replace: Some("note.md".into()),
+            dry_run: false,
+            ..Default::default()
+        };
+        assert!(multi_rename(&conflict).is_err());
+    }
+
+    #[test]
+    fn hex_dump_rows_and_ascii() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let f = tmp.path().join("bin.dat");
+        let data: Vec<u8> = (0u8..40).collect();
+        assert!(fs::write(&f, &data).is_ok());
+        let out = hex_dump(&f, 0, 16).unwrap_or_else(|_| json!({}));
+        assert_eq!(out["bytes_read"], json!(16));
+        assert_eq!(out["rows"].as_array().map(|a| a.len()), Some(1));
+        let ascii = out["rows"][0]["ascii"].as_str().unwrap_or("");
+        assert!(
+            ascii.starts_with("................"),
+            "non printables become dots"
+        );
+        let tail = hex_dump(&f, 32, 64).unwrap_or_else(|_| json!({}));
+        assert_eq!(tail["bytes_read"], json!(8));
+        assert_eq!(tail["rows"][0]["ascii"], json!(" !\"#$%&'"));
+    }
+
+    #[test]
+    fn split_and_combine_roundtrip() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let src = tmp.path().join("big.bin");
+        let payload: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        assert!(fs::write(&src, &payload).is_ok());
+        let args = SplitArgs {
+            operation: "split".into(),
+            path: Some(src.clone()),
+            destination_path: None,
+            part_size_bytes: 300,
+            overwrite: false,
+            confirm: true,
+        };
+        let out = split_op(&args).unwrap_or_else(|_| json!({}));
+        assert_eq!(out["part_count"], json!(4));
+        assert!(tmp.path().join("big.bin.part001").is_file());
+        assert!(tmp.path().join("big.bin.part004").is_file());
+        let dest = tmp.path().join("joined.bin");
+        let comb = SplitArgs {
+            operation: "combine".into(),
+            path: Some(src.clone()),
+            destination_path: Some(dest.clone()),
+            part_size_bytes: 0,
+            overwrite: false,
+            confirm: true,
+        };
+        let joined = split_op(&comb).unwrap_or_else(|_| json!({}));
+        assert_eq!(joined["parts_used"], json!(4));
+        assert_eq!(joined["total_bytes"], json!(1000));
+        assert_eq!(fs::read(&dest).unwrap_or_default(), payload);
+    }
+
+    #[test]
+    fn compare_trees_size_and_hash_modes() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let l = tmp.path().join("L");
+        let r = tmp.path().join("R");
+        for d in [&l, &r] {
+            assert!(fs::create_dir_all(d.join("sub")).is_ok());
+        }
+        assert!(fs::write(l.join("same.txt"), b"same").is_ok());
+        assert!(fs::write(r.join("same.txt"), b"same").is_ok());
+        assert!(fs::write(l.join("sub/diff.txt"), b"aaa").is_ok());
+        assert!(fs::write(r.join("sub/diff.txt"), b"aaa").is_ok());
+        assert!(fs::write(l.join("only_l.txt"), b"L").is_ok());
+        assert!(fs::write(r.join("only_r.txt"), b"R").is_ok());
+
+        let base = CompareTreesArgs {
+            path: Some(l.clone()),
+            path2: Some(r.clone()),
+            mode: "size".into(),
+            recursive: true,
+            max_results: 100,
+        };
+        let same = compare_trees(&base).unwrap_or_else(|_| json!({}));
+        assert_eq!(same["different_count"], json!(0));
+        assert_eq!(same["only_in_left"], json!(["only_l.txt"]));
+        assert_eq!(same["only_in_right"], json!(["only_r.txt"]));
+
+        assert!(fs::write(r.join("sub/diff.txt"), b"aaaa").is_ok());
+        let sized = compare_trees(&base).unwrap_or_else(|_| json!({}));
+        assert_eq!(sized["different_count"], json!(1));
+
+        let mut hash_args = base.clone();
+        hash_args.mode = "hash".into();
+        assert!(fs::write(r.join("sub/diff.txt"), b"bbb").is_ok());
+        let hashed = compare_trees(&hash_args).unwrap_or_else(|_| json!({}));
+        assert_eq!(hashed["different_count"], json!(1));
+        assert_eq!(hashed["different"][0]["path"], json!("sub\\diff.txt"));
+    }
+}

@@ -384,6 +384,92 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                 },
             })
         }
+        "win_fs_link" | "fs_link" => {
+            let operation = str_arg("operation")
+                .ok_or_else(|| "Missing 'operation' for win_fs_link".to_string())?;
+            Ok(Command::FsLink {
+                args: crate::links::LinkOpArgs {
+                    operation,
+                    path: str_arg("path").map(PathBuf::from),
+                    destination_path: str_arg("destination_path").map(PathBuf::from),
+                    link_type: str_arg("link_type").unwrap_or_else(|| "hard".to_string()),
+                    recursive: bool_arg("recursive", false),
+                    confirm: bool_arg("confirm", false),
+                },
+            })
+        }
+        "win_fs_multi_rename" | "fs_multi_rename" | "multi_rename" => {
+            let renames = args
+                .get("renames")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            let from = item.get("from").and_then(|v| v.as_str())?;
+                            let to = item.get("to").and_then(|v| v.as_str())?;
+                            Some(crate::farops::RenamePair {
+                                from: from.to_string(),
+                                to: to.to_string(),
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let dry_run = if let Some(apply) = args.get("apply").and_then(|v| v.as_bool()) {
+                !apply
+            } else {
+                bool_arg("dry_run", true)
+            };
+            Ok(Command::FsMultiRename {
+                args: crate::farops::RenameArgs {
+                    path: str_arg("path").map(PathBuf::from),
+                    renames,
+                    find: str_arg("find"),
+                    replace: str_arg("replace"),
+                    filter: str_arg("filter"),
+                    recursive: bool_arg("recursive", false),
+                    case_sensitive: bool_arg("case_sensitive", false),
+                    dry_run,
+                    confirm: bool_arg("confirm", false),
+                },
+            })
+        }
+        "win_fs_split" | "fs_split" | "split_combine" => {
+            let operation = str_arg("operation").ok_or_else(|| {
+                "Missing 'operation' for win_fs_split (split or combine)".to_string()
+            })?;
+            Ok(Command::FsSplit {
+                args: crate::farops::SplitArgs {
+                    operation,
+                    path: str_arg("path").map(PathBuf::from),
+                    destination_path: str_arg("destination_path").map(PathBuf::from),
+                    part_size_bytes: u64_arg("part_size_bytes", 0),
+                    overwrite: bool_arg("overwrite", false),
+                    confirm: bool_arg("confirm", false),
+                },
+            })
+        }
+        "win_fs_hex" | "fs_hex" | "hex_dump" | "read_hex" => {
+            let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
+            Ok(Command::FsHex {
+                args: crate::farops::HexArgs {
+                    path: Some(PathBuf::from(path)),
+                    offset: u64_arg("offset", 0),
+                    length: u64_arg("length", 256) as usize,
+                },
+            })
+        }
+        "win_fs_compare_trees" | "fs_compare_trees" | "compare_directory_trees" => {
+            Ok(Command::FsCompareTrees {
+                args: crate::farops::CompareTreesArgs {
+                    path: str_arg("path").map(PathBuf::from),
+                    path2: str_arg("path2").map(PathBuf::from),
+                    mode: str_arg("mode").unwrap_or_else(|| "size".to_string()),
+                    recursive: bool_arg("recursive", true),
+                    max_results: u64_arg("max_results", 500) as usize,
+                },
+            })
+        }
         other => Err(format!("Unknown WinCraft MCP tool: {other}")),
     }
 }
@@ -458,6 +544,16 @@ pub fn tools_json() -> Vec<Value> {
                         "end_time": { "type": "string", "description": "extract_log_lines: ISO timestamp upper bound" },
                         "log_levels": { "type": "array", "items": { "type": "string" }, "description": "extract_log_lines: include lines containing any level (e.g. ERROR)" },
                         "exclude_log_levels": { "type": "array", "items": { "type": "string" }, "description": "extract_log_lines: drop lines containing any level" },
+                        "link_type": { "type": "string", "description": "win_fs_link create_link: hard | symlink | junction (default hard)" },
+                        "renames": { "type": "array", "items": { "type": "object", "properties": { "from": { "type": "string" }, "to": { "type": "string" } } }, "description": "win_fs_multi_rename: explicit from/to pairs (relative to path)" },
+                        "find": { "type": "string", "description": "win_fs_multi_rename: substring to find in file names" },
+                        "replace": { "type": "string", "description": "win_fs_multi_rename: replacement for find (may be empty)" },
+                        "filter": { "type": "string", "description": "win_fs_multi_rename: glob filter on file names (e.g. *.log)" },
+                        "dry_run": { "type": "boolean", "description": "win_fs_multi_rename: preview only (default true; pass false or apply=true to rename, needs confirm=true)" },
+                        "apply": { "type": "boolean", "description": "win_fs_multi_rename: convenience opposite of dry_run" },
+                        "part_size_bytes": { "type": "integer", "description": "win_fs_split split: bytes per part (default 10 MB)" },
+                        "length": { "type": "integer", "description": "win_fs_hex: bytes to dump (default 256, max 4096)" },
+                        "mode": { "type": "string", "description": "win_fs_compare_trees: size | mtime | hash (default size)" },
                         "confirm": { "type": "boolean", "description": "Required true for mutating verbs" }
                     }
                 }

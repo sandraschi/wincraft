@@ -37,6 +37,20 @@ pub struct FileEntry {
     pub is_dir: bool,
     pub size_bytes: u64,
     pub modified_epoch: u64,
+    /// Hard-link count (`st_nlink` / NTFS link count); 0 when unavailable.
+    #[serde(default)]
+    pub nlink: u64,
+    #[serde(default)]
+    pub is_symlink: bool,
+    #[serde(default)]
+    pub link_target: Option<String>,
+}
+
+fn link_fields(path: &Path) -> (u64, bool, Option<String>) {
+    let nlink = crate::links::nlink_of(path);
+    let is_symlink = path.is_symlink();
+    let link_target = fs::read_link(path).ok().map(|p| p.display().to_string());
+    (nlink, is_symlink, link_target)
 }
 
 pub fn fs_list(
@@ -67,12 +81,16 @@ pub fn fs_list(
             let is_dir = meta.is_dir();
             let name = entry.file_name().to_string_lossy().to_string();
             let path = entry.path();
+            let (nlink, is_symlink, link_target) = link_fields(&path);
             out.push(FileEntry {
                 name: name.clone(),
                 path: path.display().to_string(),
                 is_dir,
                 size_bytes: if is_dir { 0 } else { meta.len() },
                 modified_epoch: modified_epoch_secs(&meta),
+                nlink,
+                is_symlink,
+                link_target,
             });
             if is_dir && recursive && depth < max_d && !is_ignored_dir(&name) {
                 walk(&path, depth + 1, max_d, recursive, out);
@@ -83,6 +101,7 @@ pub fn fs_list(
     if target.is_dir() {
         walk(target, 1, max_d, recursive, &mut items);
     } else if let Ok(meta) = target.metadata() {
+        let (nlink, is_symlink, link_target) = link_fields(target);
         items.push(FileEntry {
             name: target
                 .file_name()
@@ -92,6 +111,9 @@ pub fn fs_list(
             is_dir: false,
             size_bytes: meta.len(),
             modified_epoch: modified_epoch_secs(&meta),
+            nlink,
+            is_symlink,
+            link_target,
         });
     }
 
@@ -254,12 +276,16 @@ pub fn fs_large(
             } else if ft.is_file() {
                 if let Ok(meta) = entry.metadata() {
                     if meta.len() >= min_size_bytes {
+                        let (nlink, is_symlink, link_target) = link_fields(&p);
                         hits.push(FileEntry {
                             name,
                             path: p.display().to_string(),
                             is_dir: false,
                             size_bytes: meta.len(),
                             modified_epoch: modified_epoch_secs(&meta),
+                            nlink,
+                            is_symlink,
+                            link_target,
                         });
                     }
                 }

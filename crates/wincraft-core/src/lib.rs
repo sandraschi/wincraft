@@ -7,10 +7,12 @@
 pub mod cpu_audit;
 pub mod dirapi;
 pub mod export;
+pub mod farops;
 pub mod fileapi;
 pub mod filemeta;
 pub mod fileops;
 pub mod hash;
+pub mod links;
 pub mod locks;
 pub mod mcp_tools;
 pub mod proc_ports;
@@ -284,6 +286,21 @@ pub enum Command {
     },
     FsSearch {
         args: searchapi::SearchOpArgs,
+    },
+    FsLink {
+        args: links::LinkOpArgs,
+    },
+    FsMultiRename {
+        args: farops::RenameArgs,
+    },
+    FsSplit {
+        args: farops::SplitArgs,
+    },
+    FsHex {
+        args: farops::HexArgs,
+    },
+    FsCompareTrees {
+        args: farops::CompareTreesArgs,
     },
 }
 
@@ -577,6 +594,41 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             read_only: true,
             confirm_gated: false,
             description: "Portmanteau search_ops: count_pattern, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, analyze_project.",
+        },
+        ToolSpec {
+            name: "win_fs_link",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "FAR-derived link operations: create_link (hard, symlink or NTFS junction), read_link, delete_link (removes the link only), link_info (kind, nlink, link_target), find_hardlinked (files grouped by volume serial + file index). Mutating operations require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_multi_rename",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "FAR multi-rename: rule (find/replace on file names, optional filter glob, case_sensitive) or explicit renames, with dry_run preview (default true). Applying (dry_run=false) requires confirm=true; swaps are handled through staging; conflicts refuse the batch.",
+        },
+        ToolSpec {
+            name: "win_fs_split",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Split a file into numbered parts (<name>.part001...) or combine parts back into one file. Requires confirm=true; overwrite=true allows replacing existing parts/destination.",
+        },
+        ToolSpec {
+            name: "win_fs_hex",
+            domain: "files",
+            read_only: true,
+            confirm_gated: false,
+            description: "Hex + ASCII dump of up to 4096 bytes at an offset (FAR hex viewer backend).",
+        },
+        ToolSpec {
+            name: "win_fs_compare_trees",
+            domain: "files",
+            read_only: true,
+            confirm_gated: false,
+            description: "Compare two directory trees by size, mtime or SHA-256 content hash: only_in_left, only_in_right, different, identical counts (FAR folder compare backend).",
         },
     ]
 }
@@ -1059,6 +1111,93 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             }
             searchapi::run(op, &checked).map_err(|e| WinError::new("SEARCH_ERROR", e))
         }
+        Command::FsLink { args } => {
+            let op = args.operation.as_str();
+            if links::is_mutating(op) {
+                if opts.read_only {
+                    return Err(WinError::new(
+                        "READ_ONLY",
+                        format!("WinCraft is in read-only mode; {op} refused"),
+                    ));
+                }
+                if !args.confirm {
+                    return Err(WinError::new(
+                        "CONFIRM_REQUIRED",
+                        format!("{op} is mutating and requires confirm=true"),
+                    ));
+                }
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(p) = &args.destination_path {
+                checked.destination_path = Some(opts.check_path_allowed(p)?);
+            }
+            links::run(op, &checked).map_err(|e| WinError::new("LINK_ERROR", e))
+        }
+        Command::FsMultiRename { args } => {
+            if !args.dry_run {
+                if opts.read_only {
+                    return Err(WinError::new(
+                        "READ_ONLY",
+                        "WinCraft is in read-only mode; multi_rename refused",
+                    ));
+                }
+                if !args.confirm {
+                    return Err(WinError::new(
+                        "CONFIRM_REQUIRED",
+                        "multi_rename with dry_run=false is mutating and requires confirm=true",
+                    ));
+                }
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            farops::multi_rename(&checked).map_err(|e| WinError::new("RENAME_ERROR", e))
+        }
+        Command::FsSplit { args } => {
+            if opts.read_only {
+                return Err(WinError::new(
+                    "READ_ONLY",
+                    format!("WinCraft is in read-only mode; {} refused", args.operation),
+                ));
+            }
+            if !args.confirm {
+                return Err(WinError::new(
+                    "CONFIRM_REQUIRED",
+                    "win_fs_split is mutating and requires confirm=true",
+                ));
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(p) = &args.destination_path {
+                checked.destination_path = Some(opts.check_path_allowed(p)?);
+            }
+            farops::split_op(&checked).map_err(|e| WinError::new("SPLIT_ERROR", e))
+        }
+        Command::FsHex { args } => {
+            let p = args
+                .path
+                .as_deref()
+                .ok_or_else(|| WinError::new("MISSING_ARG", "Missing 'path' for win_fs_hex"))?;
+            let p = opts.check_path_allowed(p)?;
+            farops::hex_dump(&p, args.offset, args.length)
+                .map_err(|e| WinError::new("HEX_ERROR", e))
+        }
+        Command::FsCompareTrees { args } => {
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(p) = &args.path2 {
+                checked.path2 = Some(opts.check_path_allowed(p)?);
+            }
+            farops::compare_trees(&checked).map_err(|e| WinError::new("COMPARE_ERROR", e))
+        }
     }
 }
 
@@ -1068,9 +1207,9 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn catalog_has_40_tools_and_valid_metadata() {
+    fn catalog_has_45_tools_and_valid_metadata() {
         let tools = tools_catalog();
-        assert_eq!(tools.len(), 40);
+        assert_eq!(tools.len(), 45);
         for t in &tools {
             assert!(t.name.starts_with("win_"));
             assert!(!t.description.is_empty());
