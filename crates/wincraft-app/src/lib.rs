@@ -312,6 +312,18 @@ pub const COVERAGE: &[(&str, &str)] = &[
         "win_fs_set_dates",
         "Ctrl+K command palette form (confirm gate)",
     ),
+    (
+        "win_fs_file",
+        "Ctrl+K command palette form; FileOps page for scans",
+    ),
+    (
+        "win_fs_dir",
+        "Ctrl+K command palette form; FileOps page for scans",
+    ),
+    (
+        "win_fs_search",
+        "Ctrl+K command palette form; FileOps page for text search",
+    ),
 ];
 
 #[derive(Debug, Clone)]

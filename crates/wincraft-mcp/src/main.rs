@@ -314,6 +314,99 @@ enum Verb {
         #[arg(long)]
         confirm: bool,
     },
+    /// Portmanteau file_ops (read_file, write_file, edit_file, delete_file, move_file, copy_file, ...)
+    File {
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        destination_path: Option<PathBuf>,
+        #[arg(long)]
+        content: Option<String>,
+        #[arg(long)]
+        old_string: Option<String>,
+        #[arg(long)]
+        new_string: Option<String>,
+        #[arg(long, value_delimiter = ',')]
+        paths: Vec<PathBuf>,
+        #[arg(long)]
+        offset: Option<usize>,
+        #[arg(long)]
+        limit: Option<usize>,
+        #[arg(long, default_value_t = 10)]
+        lines: usize,
+        #[arg(long)]
+        replace_all: bool,
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        no_create_parents: bool,
+        #[arg(long)]
+        no_ensure_newline: bool,
+        #[arg(long, default_value_t = 10.0)]
+        max_file_size_mb: f64,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Portmanteau dir_ops (list_directory, create_directory, remove_directory, directory_tree, ...)
+    Dir {
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        destination_path: Option<PathBuf>,
+        #[arg(long)]
+        recursive: bool,
+        #[arg(long)]
+        include_hidden: bool,
+        #[arg(long)]
+        no_create_parents: bool,
+        #[arg(long)]
+        no_exist_ok: bool,
+        #[arg(long, default_value_t = 0)]
+        max_depth: usize,
+        #[arg(long)]
+        pattern: Option<String>,
+        #[arg(long, value_delimiter = ',')]
+        exclude: Vec<String>,
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Portmanteau search_ops (count_pattern, search_files, compare_files, extract_log_lines, find_todos, find_symbols, validate_json, analyze_project)
+    Search {
+        #[arg(long)]
+        op: String,
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        path2: Option<PathBuf>,
+        #[arg(long)]
+        pattern: Option<String>,
+        #[arg(long)]
+        case_sensitive: bool,
+        #[arg(long)]
+        recursive: bool,
+        #[arg(long)]
+        include_hidden: bool,
+        #[arg(long, default_value_t = 100)]
+        max_results: usize,
+        #[arg(long, default_value_t = 0)]
+        max_matches: usize,
+        #[arg(long, default_value_t = 100)]
+        max_lines: usize,
+        #[arg(long)]
+        start_time: Option<String>,
+        #[arg(long)]
+        end_time: Option<String>,
+        #[arg(long, value_delimiter = ',')]
+        log_levels: Vec<String>,
+        #[arg(long, value_delimiter = ',')]
+        exclude_log_levels: Vec<String>,
+    },
     /// Start stdio JSON-RPC 2.0 MCP server
     Mcp,
 }
@@ -528,6 +621,105 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                 })
             }
         }
+        Verb::File {
+            op,
+            path,
+            destination_path,
+            content,
+            old_string,
+            new_string,
+            paths,
+            offset,
+            limit,
+            lines,
+            replace_all,
+            overwrite,
+            no_create_parents,
+            no_ensure_newline,
+            max_file_size_mb,
+            confirm,
+        } => Some(Command::FsFile {
+            args: wincraft_core::fileapi::FileOpArgs {
+                operation: op,
+                path,
+                destination_path,
+                content,
+                old_string,
+                new_string,
+                paths,
+                offset,
+                limit,
+                lines,
+                replace_all,
+                overwrite,
+                create_parents: !no_create_parents,
+                ensure_newline: !no_ensure_newline,
+                max_file_size_mb,
+                confirm,
+            },
+        }),
+        Verb::Dir {
+            op,
+            path,
+            destination_path,
+            recursive,
+            include_hidden,
+            no_create_parents,
+            no_exist_ok,
+            max_depth,
+            pattern,
+            exclude,
+            overwrite,
+            confirm,
+        } => Some(Command::FsDir {
+            args: wincraft_core::dirapi::DirOpArgs {
+                operation: op,
+                path,
+                destination_path,
+                recursive,
+                include_hidden,
+                create_parents: !no_create_parents,
+                exist_ok: !no_exist_ok,
+                max_depth,
+                pattern,
+                exclude_patterns: exclude,
+                overwrite,
+                confirm,
+            },
+        }),
+        Verb::Search {
+            op,
+            path,
+            path2,
+            pattern,
+            case_sensitive,
+            recursive,
+            include_hidden,
+            max_results,
+            max_matches,
+            max_lines,
+            start_time,
+            end_time,
+            log_levels,
+            exclude_log_levels,
+        } => Some(Command::FsSearch {
+            args: wincraft_core::searchapi::SearchOpArgs {
+                operation: op,
+                path,
+                path2,
+                search_pattern: pattern,
+                case_sensitive,
+                recursive,
+                include_hidden,
+                max_results,
+                max_matches,
+                max_lines,
+                start_time,
+                end_time,
+                log_levels,
+                exclude_log_levels,
+            },
+        }),
         Verb::Treemap { path, out } => Some(Command::TreemapHtml {
             path,
             out_file: out,
@@ -803,6 +995,27 @@ fn emit_and_maybe_export(val: &Value, cli: &Cli) {
 }
 
 fn main() {
+    // clap derive for the 40-verb CLI builds a deep command tree; the default
+    // 1 MB main-thread stack overflows in debug builds. Run the CLI on a
+    // thread with a generously sized stack.
+    let spawned = std::thread::Builder::new()
+        .name("wincraft-cli".to_string())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(cli_main);
+    match spawned {
+        Ok(handle) => {
+            if handle.join().is_err() {
+                std::process::exit(1);
+            }
+        }
+        Err(e) => {
+            eprintln!("failed to start CLI thread: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cli_main() {
     let cli = Cli::parse();
     let mut opts = ExecOptions::default();
     if cli.read_only {
@@ -880,7 +1093,7 @@ mod tests {
             .map(|a| a.len())
             .unwrap_or(0);
         assert_eq!(count, wincraft_core::tools_catalog().len());
-        assert_eq!(count, 37);
+        assert_eq!(count, 40);
     }
 
     #[test]
@@ -917,5 +1130,44 @@ mod tests {
         assert!(matches!(get_dates, Ok(Command::FsGetDates { .. })));
         let ps = parse_mcp_tool_call("win_shell_powershell", &json!({"command": "1"}));
         assert!(matches!(ps, Ok(Command::ShellPowershell { .. })));
+    }
+
+    #[test]
+    fn phase_c_portmanteau_tools_parse_to_commands() {
+        let file = parse_mcp_tool_call(
+            "win_fs_file",
+            &json!({"operation": "edit_file", "path": "C:/a.txt", "old_string": "a", "new_string": "b", "confirm": true}),
+        );
+        assert!(
+            matches!(
+                &file,
+                Ok(Command::FsFile { args })
+                    if args.operation == "edit_file"
+                        && args.old_string.as_deref() == Some("a")
+                        && args.new_string.as_deref() == Some("b")
+                        && args.confirm
+                        && args.create_parents
+            ),
+            "file parse: {file:?}"
+        );
+        let dir = parse_mcp_tool_call(
+            "win_fs_dir",
+            &json!({"operation": "remove_directory", "path": "C:/tmp/dir", "recursive": true, "confirm": true}),
+        );
+        assert!(matches!(
+            &dir,
+            Ok(Command::FsDir { args }) if args.operation == "remove_directory" && args.recursive && args.confirm
+        ));
+        let search = parse_mcp_tool_call(
+            "win_fs_search",
+            &json!({"operation": "find_todos", "path": "C:/src", "pattern": "something"}),
+        );
+        assert!(matches!(
+            &search,
+            Ok(Command::FsSearch { args })
+                if args.operation == "find_todos"
+                    && args.recursive
+                    && args.search_pattern.as_deref() == Some("something")
+        ));
     }
 }
