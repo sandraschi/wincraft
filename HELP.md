@@ -31,7 +31,8 @@
 - Native pure-Rust immediate-mode desktop application (`egui 0.37` + `eframe`).
 - Zero webview, zero Node/Bun runtime, zero open ports.
 - Cards default view switchable to List/Table or raw JSON.
-- Global `Ctrl+Wheel` UI zoom (0.6x to 2.5x) and high-contrast Slate-950 dark theme.
+- Runs on the shared `craft-biz-ui` suite shell: nav rail (Sidebar / Button bar / None), 11 skins plus Dark/Light, DE/EN shell chrome, menu bar, tabbed Help Center, Ctrl+K palette, chat dock, `Ctrl+Wheel` UI zoom (0.6x to 2.5x) and persisted `ui.json` settings.
+- 12 pages: Host & Disks, Processes & Ports, CPU Audit & Thermals, RAM Weeder, High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry, Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings. First run shows a welcome overlay with 3 starter actions.
 
 ### Command-Line Interface (CLI)
 Run any of the verbs directly with structured formatting:

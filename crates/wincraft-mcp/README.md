@@ -1,6 +1,6 @@
 # `wincraft-mcp` (L2 Dual-Mode CLI & MCP Stdio Server)
 
-Single binary (`wincraft`) serving both human/script CLI workflows and the Model Context Protocol (MCP) JSON-RPC 2.0 `stdio` server (31 tools).
+Single binary (`wincraft`) serving both human/script CLI workflows and the Model Context Protocol (MCP) JSON-RPC 2.0 `stdio` server (45 tools). Portmanteau tools (`win_fs_file`, `win_fs_dir`, `win_fs_search`, `win_fs_link`) are driven from the CLI through generic `file --op`, `dir --op`, `search --op` and `link --op` verbs; `rename`, `split`, `hex`, `compare-trees`, `shell`, `fs-attributes` and `fs-dates` round out the Phase B-D surface. The CLI runs on a 32 MB stack thread because the clap command tree for 45 verbs overflows the default debug stack.
 
 ## CLI Usage
 

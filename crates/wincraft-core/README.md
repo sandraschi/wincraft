@@ -2,7 +2,7 @@
 
 Pure-Rust, UI-agnostic Windows host diagnostics, RAM Weeder, Restart Manager file-lock inspector, streaming FileOps, NSSM-safe SysAdmin, and NTFS MFT storage engine.
 
-Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) execute all 31 verbs through `wincraft_core::dispatch(cmd, opts)` so CLI, MCP, and GUI never diverge.
+Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) execute every command (45 MCP tools) through `wincraft_core::dispatch(cmd, opts)` so CLI, MCP, and GUI never diverge. `mcp_tools.rs` holds `parse_mcp_tool_call` + `tools_json` shared by L2 and L3.
 
 ## Modules
 
@@ -16,6 +16,11 @@ Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) ex
 | `sysadmin.rs` | NSSM-safe Windows service controller (`sc.exe stop/start`), startup items, scheduled tasks, HKCU registry read/write with auto `.reg` snapshots, and Windows event log tail. |
 | `wiztree/` | Vendored WizTree NTFS `$MFT` engine (`cli_driver`, `csv_parser`, `drives`, `finder`, `models`, `treemap`) for sub-second search and hierarchical cushion treemap data. |
 | `export.rs` | `OutputFormat::Cards` (default), `List`, `JSON`, `CSV`, `MD`, `TXT`, live filtering, numeric-aware sorting, and pagination. |
+| `shell.rs` | PowerShell (`powershell.exe`) and `cmd.exe` execution with cwd, timeout 1-300 s (kill on expiry), stdin, capture and truncation (`win_shell_powershell`, `win_shell_cmd`). |
+| `filemeta.rs` | NTFS attributes and created/modified/accessed timestamps (`win_fs_get/set_attributes`, `win_fs_get/set_dates`). |
+| `mcp_tools.rs` | MCP tool name/argument mapping and public tool schema shared by L2 and L3. |
+| `fileapi.rs`, `dirapi.rs`, `searchapi.rs` | filesystem-mcp port: `win_fs_file`, `win_fs_dir`, `win_fs_search` (atomic LF writes, `.bak`, glob/tree, diff, todos, symbols, JSON validation, project analysis). |
+| `links.rs`, `farops.rs` | FAR-derived `win_fs_link`, `win_fs_multi_rename`, `win_fs_split`, `win_fs_hex`, `win_fs_compare_trees`; `nlink`/`link_target` helpers. |
 
 ## Safety Invariants
 

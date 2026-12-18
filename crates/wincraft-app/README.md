@@ -2,18 +2,22 @@
 
 Native pure-Rust Windows desktop studio (`eframe`/`egui` `0.37`) calling `wincraft_core::dispatch` in-process with zero webview, zero Node/Bun runtime, and zero open ports.
 
-## 10 Workstation Pages
+The window runs on the shared `craft-biz-ui` suite shell (`SuiteApp`): nav rail with Sidebar / Button bar / None modes, skins + Dark/Light, DE/EN chrome, menu bar, tabbed Help Center (embedded `HELP.md` + `docs/`), Ctrl+K command palette, shared chat dock, Ctrl+wheel zoom and `ui.json` settings. First run shows the welcome overlay (`src/welcome.rs`).
 
-1. **Host & Disks** — Volume overview, memory telemetry, and quick-jump drive action pills.
-2. **Processes & Ports** — Process table and `WEBAPP_PORTS.md`-correlated port map.
-3. **CPU Audit & Thermals** — Per-core load audit and host thermal telemetry.
-4. **RAM Weeder** — Zombie/orphan dev-process scanner with protected system allowlist and confirm-gated reap.
-5. **File-Lock Inspector** — Native `rstrtmgr.dll` Restart Manager handle inspection.
-6. **High-Speed FileOps** — Directory browser, disk usage, large files, 3-stage SHA-256 duplicates, regex grep, `.bak` writes, and archives.
-7. **SysAdmin & Services** — NSSM-safe Windows service controller, startup items, and scheduled tasks.
-8. **Registry & Events** — HKCU registry inspector/editor (with auto `.reg` snapshots) and Windows event log tail.
-9. **Doctor, Tools & Brochure** — Environment doctor, 31-tool reference, built-in multi-tab Docs dialog, and brochure launcher.
-10. **MFT Cushion Treemap** — Sub-second WizTree NTFS `$MFT` scanner, hierarchical cushion treemap with breadcrumb drill-down, interactive D3 browser export, and in-app **Relaunch as Admin** elevation.
+## 12 Workstation Pages
+
+1. **Host & Disks** - Volume overview, memory telemetry, and quick-jump drive action pills.
+2. **Processes & Ports** - Process table and `WEBAPP_PORTS.md`-correlated port map.
+3. **CPU Audit & Thermals** - Per-core load audit and host thermal telemetry.
+4. **RAM Weeder** - Zombie/orphan dev-process scanner with protected system allowlist and confirm-gated reap.
+5. **High-Speed FileOps** - Directory browser (with `nlink`/`is_symlink`/`link_target` columns), disk usage, large files, 3-stage SHA-256 duplicates, grep, `.bak` writes, archives; other file/dir/search/link/FAR operations via Ctrl+K palette forms.
+6. **Who Locks This File?** - Native `rstrtmgr.dll` Restart Manager handle inspection.
+7. **Services & NSSM** - NSSM-safe Windows service controller and scheduled tasks.
+8. **Startup & Registry** - HKCU registry inspector/editor (with auto `.reg` snapshots), startup autoruns and Windows event log tail.
+9. **Doctor, Tools & Brochure** - Environment doctor, 45-tool catalog, brochure launcher.
+10. **MFT Cushion Treemap** - Sub-second WizTree NTFS `$MFT` scanner, hierarchical cushion treemap with breadcrumb drill-down, interactive D3 browser export, and in-app **Relaunch as Admin** elevation.
+11. **Shell Console** - PowerShell or cmd.exe command runner through `win_shell_*`: working dir, timeout, Run locked until the Confirm gate is armed, stdout/stderr/exit-code/timeout output pane.
+12. **Settings** (Edit > Preferences target) - Read-Only and Confirm toggles, default view mode, export/brochure folders, treemap drive, LLM/MCP facts, welcome startup preference.
 
 ## Menu Bar & Shortcuts
 
