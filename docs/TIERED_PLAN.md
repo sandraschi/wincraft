@@ -44,3 +44,16 @@ Tier 1: Core Engine ──> Tier 2: MCP / CLI ──> Tier 3: Desktop UI ──>
 - [ ] Tofu Guard verification (100% font glyph coverage, zero tofu placeholder boxes).
 - [ ] Headless `--smoke` parity validation.
 - [ ] Standalone release binary packaging and NSIS installer.
+
+## Consolidation road (2026-12-16..18) — the holdall plan
+
+Tracks `mcp-central-docs/projects/wincraft/HANDOVER_2026-12-16_2300_opencode_wincraft-holdall-merge.md` (Phases A-F).
+
+- [x] **Phase A** (2026-12-17, a20abb2 + 543d515 + 5973f16): suite shell (`SuiteApp` on `craft-biz-ui`): nav rail Sidebar/Button bar/None, skins, i18n chrome, Help Center from HELP.md + docs, Ctrl+K palette, chat dock, welcome overlay, Settings page, DE/EN labels, COVERAGE for every tool, docs stack + screenshots.
+- [x] **Phase B** (2026-12-17, e2b4ed1 + 40114ec + 4348387): winops payload — `win_shell_powershell`, `win_shell_cmd`, `win_fs_get/set_attributes`, `win_fs_get/set_dates`; CLI `shell`, `fs-attributes`, `fs-dates`; Shell Console page (view 11).
+- [x] **Phase C** (2026-12-18, 1cadf66 + df3c71e + 6dad15e): filesystem-mcp payload — `win_fs_file`, `win_fs_dir`, `win_fs_search`; atomic LF writes, per-path lock, `.bak`; CLI `file`, `dir`, `search`.
+- [x] **Phase D backend** (2026-12-18, e466bd0 + f3637b7 + 837c95a): FAR-derived `win_fs_link`, `win_fs_multi_rename`, `win_fs_split`, `win_fs_hex`, `win_fs_compare_trees`; `nlink`/`is_symlink`/`link_target` in `fs_list`; CLI `link`, `rename`, `split`, `hex`, `compare-trees`.
+- [ ] **Phase D UI**: FAR-style egui pages/dialogs (dual-pane commander, link dialog, multi-rename dialog, hex viewer mode, folder compare view, highlight rules) — backend today is reached through palette forms and FileOps link columns.
+- [ ] **Phase E**: archive `filesystem-mcp` and `windows-operations-mcp` with README pointers to wincraft; repoint `fileops` / `winops` MCP configs; update FLEET_INDEX / WEBAPP_PORTS.
+- [ ] **Phase F**: `system-admin-mcp` (sysadminops) fold-in decision with Sandra.
+- [ ] Not ported from filesystem-mcp: `run_linter`, `validate_config`, generic `compress`/`decompress`, `agentic_file_workflow`.

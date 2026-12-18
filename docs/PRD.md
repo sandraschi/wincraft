@@ -1,6 +1,6 @@
 # WinCraft — Product Requirements Document (PRD)
 
-**Status:** v0.1.0 shipped (2026-11-09)  
+**Status:** v0.1.0 shipped (2026-11-09); consolidation Phases A-D landed 2026-12-18 (see section 5)  
 **Architecture:** Pure-Rust ArtCraft 3-tier (`wincraft-core`, `wincraft-mcp`, `wincraft-app`), stdio MCP, zero network ports.
 
 ## 1. Purpose & Consolidation Scope
@@ -40,3 +40,18 @@ In accordance with [`CRAFT_MENU_BAR_STANDARD.md`](../../mcp-central-docs/standar
   - `Window`: Reset Layout, Telemetry Viewport, Service Inspector, Diagnostics Log Dock.
   - `Help` (Mandatory 5-Dialog Suite): `Command Palette...` (`Ctrl+K`), `Keyboard Shortcuts...` (`F1`), `Project Files & Docs...`, `Licenses & Notices...`, `About WinCraft`.
 - **Behavioral Mechanics:** Smooth `switch_on_hover` between top-level menus, zero-unsafe immediate-mode rendering, and headless `--smoke` parity.
+
+## 5. Consolidation status (2026-12-18)
+
+The window now runs on the shared `craft-biz-ui` suite shell (`SuiteApp`), which supersedes the hand-rolled menu bar described in section 4 for chrome, Help suite, palette and settings; the app menu keeps app-specific items in `Commands` and `Safety`.
+
+| Phase | Scope | Status |
+|---|---|---|
+| A | Suite shell conformance: nav rail with Sidebar / Button bar / None, skins, i18n chrome, tabbed Help Center (HELP.md + docs), Ctrl+K palette, chat dock, welcome overlay, Settings page (12 pages), DE/EN labels for nav/top bar/menus/settings, `COVERAGE` for every tool, docs stack (`ARCHITECTURE`, `CONFIGURATION`, `DEVELOPMENT`, `TROUBLESHOOTING`, `llms.txt`, screenshots) | Done |
+| B | winops payload: `win_shell_powershell`, `win_shell_cmd` (working dir, timeout 1-300 s, stdin, capture, truncation), `win_fs_get/set_attributes`, `win_fs_get/set_dates`, CLI `shell` / `fs-attributes` / `fs-dates`, Shell Console page | Done |
+| C | filesystem-mcp payload: `win_fs_file`, `win_fs_dir`, `win_fs_search` portmanteau (file_ops, dir_ops, search_ops minus the gaps below) with atomic LF writes, per-path lock and `.bak`; CLI `file` / `dir` / `search` | Done |
+| D | FAR-derived backend: `win_fs_link` (hard/symlink/junction, link_info, find_hardlinked), `win_fs_multi_rename` (dry-run, staged swaps), `win_fs_split` (split/combine), `win_fs_hex`, `win_fs_compare_trees`; `nlink` / `is_symlink` / `link_target` in `fs_list` | Backend done; FAR-style egui pages/dialogs still on palette forms |
+| E | Archive `filesystem-mcp` and `windows-operations-mcp` with README pointers to wincraft; repoint `fileops` / `winops` MCP configs; update FLEET_INDEX / WEBAPP_PORTS | Preconditions met (45 tools, parity table in `docs/PARITY.md`) |
+| F | `system-admin-mcp` (sysadminops) fold-in decision | Open with Sandra |
+
+Known gaps from the ports (kept honest): `run_linter`, `validate_config`, `compress`/`decompress` (zip covered by `fs_archive_*`), `agentic_file_workflow`, and a dedicated FileOps manager UI beyond palette forms. `docs/PARITY.md` tracks the tool-by-tool mapping. Not ported to a React frontend by decision (egui-only window).
