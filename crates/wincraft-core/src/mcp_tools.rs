@@ -470,6 +470,7 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                     path: Some(PathBuf::from(path)),
                     offset: u64_arg("offset", 0),
                     length: u64_arg("length", 256) as usize,
+                    find: str_arg("find"),
                 },
             })
         }
@@ -566,7 +567,8 @@ pub fn tools_json() -> Vec<Value> {
                         "dry_run": { "type": "boolean", "description": "win_fs_multi_rename: preview only (default true; pass false or apply=true to rename, needs confirm=true)" },
                         "apply": { "type": "boolean", "description": "win_fs_multi_rename: convenience opposite of dry_run" },
                         "part_size_bytes": { "type": "integer", "description": "win_fs_split split: bytes per part (default 10 MB)" },
-                        "length": { "type": "integer", "description": "win_fs_hex: bytes to dump (default 256, max 4096)" },
+                        "length": { "type": "integer", "description": "win_fs_hex: bytes to dump (default 256, max 65536)" },
+                        "find": { "type": "string", "description": "win_fs_hex: byte text to search for from offset; dump starts at the match (match_offset, null if not found)" },
                         "mode": { "type": "string", "description": "win_fs_compare_trees: size | mtime | hash (default size)" },
                         "archive": { "type": "string", "description": "Archive path for win_fs_archive_extract (alias path)" },
                         "destination": { "type": "string", "description": "Extraction directory for win_fs_archive_extract (alias destination_path)" },

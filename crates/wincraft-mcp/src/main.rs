@@ -458,7 +458,7 @@ enum Verb {
         #[arg(long)]
         confirm: bool,
     },
-    /// Hex + ASCII dump of a file range
+    /// Hex + ASCII dump of a file range (optional --find byte text)
     Hex {
         #[arg(long)]
         path: PathBuf,
@@ -466,6 +466,8 @@ enum Verb {
         offset: u64,
         #[arg(long, default_value_t = 256)]
         length: usize,
+        #[arg(long)]
+        find: Option<String>,
     },
     /// Extract an archive (ZIP native; RAR/7z/tar via 7z.exe or tar.exe)
     FsArchiveExtract {
@@ -875,11 +877,13 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             path,
             offset,
             length,
+            find,
         } => Some(Command::FsHex {
             args: wincraft_core::farops::HexArgs {
                 path: Some(path),
                 offset,
                 length,
+                find,
             },
         }),
         Verb::FsArchiveExtract {

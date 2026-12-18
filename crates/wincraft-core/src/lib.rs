@@ -1198,7 +1198,7 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
                 .as_deref()
                 .ok_or_else(|| WinError::new("MISSING_ARG", "Missing 'path' for win_fs_hex"))?;
             let p = opts.check_path_allowed(p)?;
-            farops::hex_dump(&p, args.offset, args.length)
+            farops::hex_dump(&p, args.offset, args.length, args.find.as_deref())
                 .map_err(|e| WinError::new("HEX_ERROR", e))
         }
         Command::FsCompareTrees { args } => {

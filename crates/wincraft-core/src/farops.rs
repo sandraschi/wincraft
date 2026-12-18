@@ -45,6 +45,9 @@ pub struct HexArgs {
     pub path: Option<PathBuf>,
     pub offset: u64,
     pub length: usize,
+    /// Optional byte text to find (from `offset` onwards); the dump then starts at the match.
+    #[serde(default)]
+    pub find: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -259,16 +262,76 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
     }))
 }
 
-/// Hex + ASCII dump of up to 4096 bytes starting at `offset`.
-pub fn hex_dump(path: &Path, offset: u64, length: usize) -> Result<Value, String> {
+/// Largest dump window per call (bytes).
+pub const HEX_MAX_LENGTH: usize = 65_536;
+
+/// Find the first occurrence of `needle` at or after `start`, streaming in
+/// 64 KiB chunks with overlap so large files are never loaded whole.
+fn find_bytes_in_file(path: &Path, needle: &[u8], start: u64) -> Result<Option<u64>, String> {
+    if needle.is_empty() {
+        return Ok(None);
+    }
+    let mut file =
+        File::open(path).map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
+    let file_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if start >= file_size {
+        return Ok(None);
+    }
+    file.seek(SeekFrom::Start(start))
+        .map_err(|e| format!("Seek failed: {e}"))?;
+    const CHUNK: usize = 65_536;
+    let overlap = needle.len().saturating_sub(1);
+    let mut carry: Vec<u8> = Vec::new();
+    let mut base = start;
+    loop {
+        let mut buf = vec![0u8; CHUNK];
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("Read failed: {e}"))?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.truncate(n);
+        let mut window = Vec::with_capacity(carry.len() + buf.len());
+        let carry_len = carry.len();
+        window.extend_from_slice(&carry);
+        window.extend_from_slice(&buf);
+        if let Some(pos) = window.windows(needle.len()).position(|w| w == needle) {
+            return Ok(Some(base - carry_len as u64 + pos as u64));
+        }
+        let keep = window.len().min(overlap);
+        carry = window[window.len() - keep..].to_vec();
+        base += n as u64;
+    }
+}
+
+/// Hex + ASCII dump of up to [`HEX_MAX_LENGTH`] bytes starting at `offset`.
+/// With `find`, searches from `offset` for the byte text and dumps from the
+/// match (`match_offset` is null when nothing matched; the dump then stays at
+/// `offset`).
+pub fn hex_dump(
+    path: &Path,
+    offset: u64,
+    length: usize,
+    find: Option<&str>,
+) -> Result<Value, String> {
     if !path.is_file() {
         return Err(format!("Not a file: {}", path.display()));
     }
     let file_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    let len = if length == 0 { 256 } else { length.min(4096) };
+    let len = if length == 0 {
+        256
+    } else {
+        length.min(HEX_MAX_LENGTH)
+    };
+    let mut match_offset: Option<u64> = None;
+    if let Some(text) = find.filter(|s| !s.is_empty()) {
+        match_offset = find_bytes_in_file(path, text.as_bytes(), offset)?;
+    }
+    let effective_offset = match_offset.unwrap_or(offset);
     let mut file =
         File::open(path).map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
-    file.seek(SeekFrom::Start(offset))
+    file.seek(SeekFrom::Start(effective_offset))
         .map_err(|e| format!("Seek failed: {e}"))?;
     let mut buf = vec![0u8; len];
     let n = file
@@ -278,7 +341,7 @@ pub fn hex_dump(path: &Path, offset: u64, length: usize) -> Result<Value, String
     let mut rows: Vec<Value> = Vec::new();
     let mut text = String::new();
     for (row_idx, chunk) in buf.chunks(16).enumerate() {
-        let row_offset = offset + (row_idx * 16) as u64;
+        let row_offset = effective_offset + (row_idx * 16) as u64;
         let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
         let ascii: String = chunk
             .iter()
@@ -294,11 +357,17 @@ pub fn hex_dump(path: &Path, offset: u64, length: usize) -> Result<Value, String
         text.push_str(&format!("{row_offset:08x}  {hex_str:<47}  {ascii}\n"));
         rows.push(json!({"offset": row_offset, "hex": hex_str, "ascii": ascii}));
     }
+    let has_more = effective_offset.saturating_add(n as u64) < file_size;
     Ok(json!({
         "path": path.display().to_string(),
-        "offset": offset,
+        "offset": effective_offset,
         "bytes_read": n,
         "file_size": file_size,
+        "has_more": has_more,
+        "next_offset": if has_more { Some(effective_offset + n as u64) } else { None },
+        "match_offset": match_offset,
+        "search": find,
+        "max_length": HEX_MAX_LENGTH,
         "hex": text,
         "rows": rows,
     }))
@@ -676,7 +745,7 @@ mod tests {
         let f = tmp.path().join("bin.dat");
         let data: Vec<u8> = (0u8..40).collect();
         assert!(fs::write(&f, &data).is_ok());
-        let out = hex_dump(&f, 0, 16).unwrap_or_else(|_| json!({}));
+        let out = hex_dump(&f, 0, 16, None).unwrap_or_else(|_| json!({}));
         assert_eq!(out["bytes_read"], json!(16));
         assert_eq!(out["rows"].as_array().map(|a| a.len()), Some(1));
         let ascii = out["rows"][0]["ascii"].as_str().unwrap_or("");
@@ -684,7 +753,19 @@ mod tests {
             ascii.starts_with("................"),
             "non printables become dots"
         );
-        let tail = hex_dump(&f, 32, 64).unwrap_or_else(|_| json!({}));
+        let tail = hex_dump(&f, 32, 64, None).unwrap_or_else(|_| json!({}));
+        // Paging flags: 40-byte file, reading 16 leaves more.
+        assert_eq!(out["has_more"], json!(true));
+        assert_eq!(out["next_offset"], json!(16));
+        // Byte-text search: ' !' is 0x20 0x21 at offset 32 in the 0..40 ramp.
+        let found = hex_dump(&f, 0, 8, Some(" !")).unwrap_or_else(|_| json!({}));
+        assert_eq!(found["match_offset"], json!(32));
+        assert_eq!(found["offset"], json!(32));
+        let missing = hex_dump(&f, 0, 8, Some("zzz")).unwrap_or_else(|_| json!({}));
+        assert_eq!(missing["match_offset"], Value::Null);
+        // Length is clamped to HEX_MAX_LENGTH.
+        let big = hex_dump(&f, 0, 1_000_000, None).unwrap_or_else(|_| json!({}));
+        assert_eq!(big["bytes_read"], json!(40));
         assert_eq!(tail["bytes_read"], json!(8));
         assert_eq!(tail["rows"][0]["ascii"], json!(" !\"#$%&'"));
     }
