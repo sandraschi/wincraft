@@ -38,6 +38,18 @@ Mutating verbs take `--confirm`; without it they return a structured refusal rat
 | `fs-attributes` | `--path PATH`, optional repeated `--set NAME=true\|false` (`readonly`, `hidden`, `system`, `archive`, `temporary`, `offline`, `encrypted`), `--confirm` | Without `--set` it reads attributes; with `--set` it applies only the named changes and requires `--confirm`. |
 | `fs-dates` | `--path PATH`, optional `--created T`, `--modified T`, `--accessed T`, `--confirm` | Without timestamps it reads created/modified/accessed (RFC 3339 UTC). With timestamps it sets them; values are RFC 3339 (`2026-12-17T01:00:00Z`) or naive `YYYY-MM-DD HH:MM:SS` read as local time. Setting requires `--confirm`. |
 
+### Portmanteau file / dir / search verbs (filesystem-mcp port)
+
+Each portmanteau MCP tool has one generic CLI verb taking `--op <operation>` plus the flags that fit the operation:
+
+| Verb | Tool | Operations | Flags |
+|---|---|---|---|
+| `file` | `win_fs_file` | `read_file`, `write_file`, `edit_file`, `delete_file`, `move_file`, `copy_file`, `file_exists`, `get_file_info`, `read_file_lines`, `read_multiple_files`, `head_file`, `tail_file`, `append_file`, `touch_file`, `undo_edit` | `--path`, `--destination-path`, `--content`, `--old-string`, `--new-string`, `--paths a,b`, `--offset`, `--limit`, `--lines`, `--replace-all`, `--overwrite`, `--no-create-parents`, `--no-ensure-newline`, `--max-file-size-mb`, `--confirm` |
+| `dir` | `win_fs_dir` | `list_directory`, `create_directory`, `remove_directory`, `directory_tree`, `find_empty_directories`, `copy_tree`, `move_directory` | `--path`, `--destination-path`, `--recursive`, `--include-hidden`, `--no-create-parents`, `--no-exist-ok`, `--max-depth`, `--pattern`, `--exclude a,b`, `--overwrite`, `--confirm` |
+| `search` | `win_fs_search` | `count_pattern`, `search_files`, `compare_files`, `extract_log_lines`, `find_todos`, `find_symbols`, `validate_json`, `analyze_project` | `--path`, `--path2`, `--pattern`, `--case-sensitive`, `--recursive`, `--include-hidden`, `--max-results`, `--max-matches`, `--max-lines`, `--start-time`, `--end-time`, `--log-levels A,B`, `--exclude-log-levels A,B` |
+
+Mutating operations (`write_file`, `edit_file`, `delete_file`, `move_file`, `copy_file`, `append_file`, `touch_file`, `undo_edit`, `create_directory`, `remove_directory`, `copy_tree`, `move_directory`) require `--confirm` (MCP `confirm=true`) and are refused under `--read-only`. Writes are atomic (temp sibling + rename), LF-normalised, and create a timestamped `.bak` beside an existing target; `undo_edit` restores the newest `.bak` sibling (same mechanism as `fs_undo_backup`). `dir` operations exclude `.git`, `target`, `node_modules`, `.venv`, `__pycache__`, `dist` when walking; `find_symbols` is a declaration scanner (`fn`, `struct`, `enum`, `trait`, `def`, `class`), not a full parser.
+
 ## Desktop window flags (`wincraft-app`)
 
 | Flag | Effect |

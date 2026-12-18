@@ -176,6 +176,18 @@
     {
       "name": "win_fs_set_dates",
       "description": "Set created, modified and/or accessed timestamps (RFC 3339 or 'YYYY-MM-DD HH:MM:SS' local). Requires confirm=true."
+    },
+    {
+      "name": "win_fs_file",
+      "description": "Portmanteau file_ops: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit. Atomic LF-normalised writes with .bak; mutating operations require confirm=true."
+    },
+    {
+      "name": "win_fs_dir",
+      "description": "Portmanteau dir_ops: list_directory, create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory. Mutating operations require confirm=true."
+    },
+    {
+      "name": "win_fs_search",
+      "description": "Portmanteau search_ops: count_pattern, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, analyze_project."
     }
   ]
 }

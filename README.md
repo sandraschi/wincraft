@@ -80,7 +80,7 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 - **Pagination:** Configurable page size (`10`, `25`, `50`, `100` in UI; `--page <N> --page-size <N>` in CLI) with `<< First`, `< Prev`, `Page X / Y`, `Next >`, `Last >>`.
 - **Export (`CSV`, `MD`, `TXT`, `JSON`):** One-click export buttons in `wincraft-app` (`exports/<dataset>_<timestamp>.<ext>`) and `--export <path>` on any CLI verb.
 
-## 37 MCP Tools (`wincraft mcp` on stdio)
+## 40 MCP Tools (`wincraft mcp` on stdio)
 
 | Domain | Tools |
 |---|---|
@@ -93,13 +93,16 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 | **SysAdmin & Registry** | `win_svc_list`, `win_svc_control` (NSSM-safe `sc.exe`), `win_startup_list`, `win_task_list`, `win_reg_read`, `win_reg_write` (auto `.reg` backup), `win_event_tail` |
 | **Shell** | `win_shell_powershell`, `win_shell_cmd` (working directory, timeout 1-300 s, stdin, stdout/stderr capture, truncation, exit code; `confirm=true`) |
 | **File Metadata** | `win_fs_get_attributes` / `win_fs_set_attributes` (readonly, hidden, system, archive, temporary, offline, encrypted), `win_fs_get_dates` / `win_fs_set_dates` (created, modified, accessed as RFC 3339 UTC) |
+| **File Ops (filesystem-mcp port)** | `win_fs_file` (operation: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit), `win_fs_dir` (list_directory, create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory), `win_fs_search` (count_pattern, search_files, compare_files, extract_log_lines, find_todos, find_symbols, validate_json, analyze_project) |
 
 ## Feature matrix
 
 | Area | Status | Notes |
 |---|---|---|
 | CLI (`wincraft` verbs for every tool, Cards/List/JSON, filter/sort/page/export) | Implemented | `cargo run -p wincraft-mcp --bin wincraft -- --help` |
-| MCP stdio (`wincraft mcp`, 37 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
+| MCP stdio (`wincraft mcp`, 40 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
+| File/dir/search ops from filesystem-mcp (`win_fs_file`, `win_fs_dir`, `win_fs_search`) | Implemented | Read/write/edit/delete/move/copy/info/lines/head/tail/read_multiple/append/touch/undo_edit; list/create/remove/tree/find_empty/copy_tree/move_directory; count_pattern/search_files/compare_files (unified diff)/extract_log_lines/find_todos/find_symbols/validate_json/analyze_project. Atomic LF writes (temp + rename), per-path lock, `.bak` before write/edit; mutating ops confirm-gated; CLI `wincraft file|dir|search --op ...` |
+| FileOps UI + remaining filesystem-mcp ops (compress/decompress, run_linter, validate_config) | Partial | File/dir/search ops reachable through Ctrl+K palette forms; webapp-only `run_linter`, `validate_config`, `compress`/`decompress` not ported (archive_create/inspect cover zip) |
 | Shell console (`win_shell_powershell`, `win_shell_cmd`) | Implemented | Page 11 Shell Console (PowerShell or cmd, working dir, timeout 1-300 s, Run locked until Confirm is armed), CLI `wincraft shell --shell powershell|cmd --command ... --confirm`, timeout kill, truncated stdout/stderr, exit code |
 | File metadata (`win_fs_get/set_attributes`, `win_fs_get/set_dates`) | Implemented | Win32 attributes and created/modified/accessed timestamps (RFC 3339), CLI `fs-attributes` / `fs-dates`, mutating forms confirm-gated; UI via Ctrl+K palette forms |
 | L3 egui 12-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: nav rail with Sidebar / Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, MFT Treemap (Page 10), Shell Console (Page 11); every MCP tool mapped in `COVERAGE` (tested) |

@@ -57,10 +57,17 @@ cargo run -p wincraft-mcp --bin wincraft -- shell --shell cmd --command "echo hi
 # Read or set file attributes and timestamps
 cargo run -p wincraft-mcp --bin wincraft -- fs-attributes --path README.md
 cargo run -p wincraft-mcp --bin wincraft -- fs-dates --path README.md --modified "2026-01-02T03:04:05Z" --confirm
+
+# Full file/dir/search operations (filesystem-mcp port; mutating ops need --confirm)
+cargo run -p wincraft-mcp --bin wincraft -- file --op read_file --path README.md
+cargo run -p wincraft-mcp --bin wincraft -- file --op edit_file --path notes.txt --old-string old --new-string new --confirm
+cargo run -p wincraft-mcp --bin wincraft -- dir --op directory_tree --path . --max-depth 3
+cargo run -p wincraft-mcp --bin wincraft -- search --op find_todos --path crates
+cargo run -p wincraft-mcp --bin wincraft -- search --op compare_files --path a.txt --path2 b.txt
 ```
 
 ### Model Context Protocol (MCP) Server
-WinCraft exposes 37 native tools over `stdio` for agent integration:
+WinCraft exposes 40 native tools over `stdio` for agent integration:
 ```powershell
 cargo run -p wincraft-mcp --bin wincraft -- mcp
 ```

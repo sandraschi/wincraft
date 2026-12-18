@@ -19,6 +19,9 @@ the CLI, the MCP server and the desktop window all route through `wincraft_core:
 - `fileops.rs` -- `fs_list`, `fs_du`, `fs_large`, `fs_dups` (3-stage streaming SHA-256), `fs_hash`, `fs_grep`, `fs_backup_write` (LF-normalised, mandatory `.bak`), `fs_undo_backup`, `fs_archive_inspect`, `fs_archive_create`.
 - `filemeta.rs` -- NTFS attributes (`GetFileAttributesW`/`SetFileAttributesW`: readonly, hidden, system, archive, temporary, offline, encrypted) and created/modified/accessed timestamps (`GetFileTime`/`SetFileTime`, RFC 3339 UTC in and out). Ported from winops `attributes.py` + `dates.py`.
 - `shell.rs` -- `powershell.exe` and `cmd.exe` execution with working directory, hard timeout 1-300 s (process killed on expiry), piped stdin, separate stdout/stderr capture, truncation and exit code. Ported from winops `winops_cmd/powershell` and `winops_cmd/cmd`.
+- `fileapi.rs` -- `file_ops` port: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit. Atomic writes (temp sibling + rename), per-path in-process lock, LF normalisation, `.bak` before write/edit; UTF-8 text.
+- `dirapi.rs` -- `dir_ops` port: list_directory (delegates `fs_list`), create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory; shared `walk_files` and case-insensitive `glob_match`.
+- `searchapi.rs` -- `search_ops` port: count_pattern, search_files (filename glob), compare_files (LCS unified diff), extract_log_lines (levels + ISO time bounds), find_todos, find_symbols (declaration scanner), validate_json, analyze_project.
 - `sysadmin.rs` -- service list/control (NSSM-safe `sc.exe`), startup items, scheduled tasks, registry read/write (`.reg` backup), event log tail, environment audit.
 - `proc_ports.rs` -- process list and TCP/UDP port map correlated with the fleet `WEBAPP_PORTS.md` when `WINCRAFT_PORTS_DOC` points at it.
 - `locks.rs` -- Windows Restart Manager (`rstrtmgr.dll`) file-lock inspector.
@@ -65,7 +68,7 @@ The app supplies, through `SuiteApp`:
 - `chat() == true` -> the shared chat dock; LLM provider settings are the shell's
   Window > LLM & Settings panel.
 
-`COVERAGE` lists a window location for every one of the 37 tools; the test
+`COVERAGE` lists a window location for every one of the 40 tools; the test
 `every_mcp_tool_has_a_window_entry` fails when a tool has no entry or an entry names a tool that
 no longer exists.
 

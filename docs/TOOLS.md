@@ -1,4 +1,4 @@
-# WinCraft — Tools Reference (37 Tools)
+# WinCraft — Tools Reference (40 Tools)
 
 Every tool is available over stdio MCP (`win_<name>` or `win.<name>`) and via the `wincraft` CLI (`wincraft <kebab-verb>`).
 
@@ -54,3 +54,6 @@ Every tool is available over stdio MCP (`win_<name>` or `win.<name>`) and via th
 | `win_fs_set_attributes` | `fs-attributes --path P --set NAME=true|false` | `files` | **No** | **Yes** | Set named attributes, preserve the rest (`confirm=true`). |
 | `win_fs_get_dates` | `fs-dates --path P` | `files` | Yes | No | Read created/modified/accessed timestamps (RFC 3339 UTC). |
 | `win_fs_set_dates` | `fs-dates --path P --modified T` | `files` | **No** | **Yes** | Set any of created/modified/accessed (RFC 3339 or `YYYY-MM-DD HH:MM:SS` local), `confirm=true`. |
+| `win_fs_file` | `file --op <op>` | `files` | **No** (read ops are read-only) | **Yes** for mutating ops | filesystem-mcp `file_ops` port. Operations: `read_file`, `write_file`, `edit_file`, `delete_file`, `move_file`, `copy_file`, `file_exists`, `get_file_info`, `read_file_lines`, `read_multiple_files`, `head_file`, `tail_file`, `append_file`, `touch_file`, `undo_edit`. Atomic LF writes + per-path lock + `.bak`; mutating ops need `confirm=true`. |
+| `win_fs_dir` | `dir --op <op>` | `files` | **No** (list/tree/find_empty are read-only) | **Yes** for mutating ops | filesystem-mcp `dir_ops` port. Operations: `list_directory`, `create_directory`, `remove_directory`, `directory_tree`, `find_empty_directories`, `copy_tree`, `move_directory`. |
+| `win_fs_search` | `search --op <op>` | `files` | Yes | No | filesystem-mcp `search_ops` port. Operations: `count_pattern`, `search_files` (filename glob), `compare_files` (unified diff), `extract_log_lines`, `find_todos`, `find_symbols`, `validate_json`, `analyze_project`. |
