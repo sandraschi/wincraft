@@ -32,7 +32,7 @@
 - Zero webview, zero Node/Bun runtime, zero open ports.
 - Cards default view switchable to List/Table or raw JSON.
 - Runs on the shared `craft-biz-ui` suite shell: nav rail (Sidebar / Button bar / None), 11 skins plus Dark/Light, DE/EN shell chrome, menu bar, tabbed Help Center, Ctrl+K palette, chat dock, `Ctrl+Wheel` UI zoom (0.6x to 2.5x) and persisted `ui.json` settings.
-- 13 pages: Host & Disks, Processes & Ports, CPU Audit & Thermals, RAM Weeder, High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry, Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings, FAR Commander (dual panes, link dialog Alt+F6, attributes/dates, multi-rename preview, hex viewer, folder compare). First run shows a welcome overlay with 3 starter actions.
+- 14 pages: Host & Disks, Processes & Ports, CPU Audit & Thermals, RAM Weeder, High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry, Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings, FAR Commander (dual panes with tabs, sortable columns, marks, link dialog Alt+F6, attributes/dates get+set, multi-rename preview, split/combine, hex viewer, folder compare with copy sync), Editor & Viewer (line-number viewer, editor with find/replace, Save and Undo last save). First run shows a welcome overlay with 3 starter actions.
 
 ### Command-Line Interface (CLI)
 Run any of the verbs directly with structured formatting:
@@ -76,7 +76,7 @@ cargo run -p wincraft-mcp --bin wincraft -- compare-trees --path old --path2 new
 ```
 
 ### Model Context Protocol (MCP) Server
-WinCraft exposes 45 native tools over `stdio` for agent integration:
+WinCraft exposes 46 native tools over `stdio` for agent integration:
 ```powershell
 cargo run -p wincraft-mcp --bin wincraft -- mcp
 ```

@@ -208,6 +208,10 @@
     {
       "name": "win_fs_compare_trees",
       "description": "Compare two directory trees by size, mtime or SHA-256 content hash: only_in_left, only_in_right, different, identical counts (FAR folder compare backend)."
+    },
+    {
+      "name": "win_fs_archive_extract",
+      "description": "Extract an archive: ZIP natively (path-traversal guarded, overwrite flag), RAR/7z/tar through 7z.exe when installed else Windows tar.exe (bsdtar). Requires confirm=true."
     }
   ]
 }

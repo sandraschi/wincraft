@@ -1,4 +1,4 @@
-# WinCraft — Tools Reference (45 Tools)
+# WinCraft — Tools Reference (46 Tools)
 
 Every tool is available over stdio MCP (`win_<name>` or `win.<name>`) and via the `wincraft` CLI (`wincraft <kebab-verb>`).
 
@@ -62,3 +62,4 @@ Every tool is available over stdio MCP (`win_<name>` or `win.<name>`) and via th
 | `win_fs_split` | `split --op <op>` | `files` | **No** | **Yes** | `split`: writes `<name>.partNNN` parts (default 10 MB); `combine`: joins parts to `destination_path` (default the base path, overwriting it). `overwrite=true` replaces existing parts/destination. |
 | `win_fs_hex` | `hex` | `files` | Yes | No | Hex + ASCII dump: `offset` (default 0), `length` (default 256, max 4096); returns `hex` text rows and per-row `offset`/`hex`/`ascii`. |
 | `win_fs_compare_trees` | `compare-trees` | `files` | Yes | No | Compare two directory trees (`path`, `path2`) with `mode`: `size` (default), `mtime` or `hash` (SHA-256); reports `only_in_left`, `only_in_right`, `different`, `identical`. |
+| `win_fs_archive_extract` | `fs-archive-extract --archive F --destination D` | `files` | **No** | **Yes** | Extract an archive: ZIP natively (enclosed-name traversal guard, `overwrite` or skip existing), `.rar` / `.7z` / tar through `7z.exe` when installed, else Windows `tar.exe` (bsdtar). `confirm=true` required. |

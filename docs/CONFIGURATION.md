@@ -57,6 +57,7 @@ Each portmanteau MCP tool has one generic CLI verb taking `--op <operation>` plu
 | `split` | `win_fs_split` | `--op split\|combine`, `--path`, `--destination-path`, `--part-size BYTES` (default 10 MB), `--overwrite`, `--confirm` (both operations are mutating) |
 | `hex` | `win_fs_hex` | `--path`, `--offset` (default 0), `--length` (default 256, max 4096) |
 | `compare-trees` | `win_fs_compare_trees` | `--path A`, `--path2 B`, `--mode size\|mtime\|hash` (default size), `--max-results` |
+| `fs-archive-extract` | `win_fs_archive_extract` | `--archive FILE` (`.zip` native; `.rar`/`.7z`/tar via `7z.exe` if installed else Windows `tar.exe`), `--destination DIR`, `--overwrite` (native zip), `--confirm` (required) |
 
 Mutating operations (`write_file`, `edit_file`, `delete_file`, `move_file`, `copy_file`, `append_file`, `touch_file`, `undo_edit`, `create_directory`, `remove_directory`, `copy_tree`, `move_directory`, `create_link`, `delete_link`, `rename --apply`, `split`, `combine`) require `--confirm` (MCP `confirm=true`) and are refused under `--read-only`. Writes are atomic (temp sibling + rename), LF-normalised, and create a timestamped `.bak` beside an existing target; `undo_edit` restores the newest `.bak` sibling (same mechanism as `fs_undo_backup`). `dir` operations exclude `.git`, `target`, `node_modules`, `.venv`, `__pycache__`, `dist` when walking; `find_symbols` is a declaration scanner (`fn`, `struct`, `enum`, `trait`, `def`, `class`), not a full parser.
 

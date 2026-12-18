@@ -23,6 +23,8 @@ The desktop window runs on the shared `craft-biz-ui` suite shell (nav rail, skin
 
 ![WinCraft FAR Commander page](docs/screenshots/wincraft-commander.png)
 
+![WinCraft Editor & Viewer page](docs/screenshots/wincraft-editor.png)
+
 ## Docs
 
 - [`HELP.md`](HELP.md) -- the seven-section operator guide embedded in the in-app Help Center
@@ -82,7 +84,7 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 - **Pagination:** Configurable page size (`10`, `25`, `50`, `100` in UI; `--page <N> --page-size <N>` in CLI) with `<< First`, `< Prev`, `Page X / Y`, `Next >`, `Last >>`.
 - **Export (`CSV`, `MD`, `TXT`, `JSON`):** One-click export buttons in `wincraft-app` (`exports/<dataset>_<timestamp>.<ext>`) and `--export <path>` on any CLI verb.
 
-## 45 MCP Tools (`wincraft mcp` on stdio)
+## 46 MCP Tools (`wincraft mcp` on stdio)
 
 | Domain | Tools |
 |---|---|
@@ -95,6 +97,7 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 | **SysAdmin & Registry** | `win_svc_list`, `win_svc_control` (NSSM-safe `sc.exe`), `win_startup_list`, `win_task_list`, `win_reg_read`, `win_reg_write` (auto `.reg` backup), `win_event_tail` |
 | **Shell** | `win_shell_powershell`, `win_shell_cmd` (working directory, timeout 1-300 s, stdin, stdout/stderr capture, truncation, exit code; `confirm=true`) |
 | **File Metadata** | `win_fs_get_attributes` / `win_fs_set_attributes` (readonly, hidden, system, archive, temporary, offline, encrypted), `win_fs_get_dates` / `win_fs_set_dates` (created, modified, accessed as RFC 3339 UTC) |
+| **Archive extract** | `win_fs_archive_extract` (ZIP natively with path-traversal guard + overwrite; RAR/7z/tar via `7z.exe` when installed, else Windows `tar.exe` bsdtar; `confirm=true`) |
 | **File Ops (filesystem-mcp port)** | `win_fs_file` (operation: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit), `win_fs_dir` (list_directory, create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory), `win_fs_search` (count_pattern, search_files, compare_files, extract_log_lines, find_todos, find_symbols, validate_json, analyze_project) |
 | **FAR-derived ops** | `win_fs_link` (create_link hard/symlink/junction, read_link, delete_link, link_info, find_hardlinked), `win_fs_multi_rename` (rule or explicit pairs, dry_run preview), `win_fs_split` (split/combine `.partNNN`), `win_fs_hex` (hex + ASCII dump), `win_fs_compare_trees` (size / mtime / hash); `fs_list` entries carry `nlink`, `is_symlink`, `link_target` |
 
@@ -103,14 +106,15 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 | Area | Status | Notes |
 |---|---|---|
 | CLI (`wincraft` verbs for every tool, Cards/List/JSON, filter/sort/page/export) | Implemented | `cargo run -p wincraft-mcp --bin wincraft -- --help` |
-| MCP stdio (`wincraft mcp`, 45 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
+| MCP stdio (`wincraft mcp`, 46 tools) | Implemented | `initialize` to `tools/list` to `tools/call`, stdout pure JSON-RPC |
 | FAR-derived backend (`win_fs_link`, `win_fs_multi_rename`, `win_fs_split`, `win_fs_hex`, `win_fs_compare_trees`) | Implemented | Links (hard, symlink, NTFS junction; `delete_link` removes the link only), `nlink`/`link_target` in info and `fs_list`, hard-link groups, multi-rename with dry-run plan and two-phase swap staging, split/combine with `.partNNN`, hex dump, tree compare by size/mtime/SHA-256; CLI `link`, `rename`, `split`, `hex`, `compare-trees` |
-| FAR UI modes (FAR Commander page, 13) | Implemented (core set) | Dual panes with Up/Reload/Go, per-row `L<n>` hard-link count, link target column and highlight toggle for hard links + symlinks/junctions; Link dialog (Alt+F6: hard/symlink/junction, confirm-gated); Attributes & Dates of selection; Multi-rename with preview plan (conflicts flagged) and Apply (confirm-gated); Hex viewer; Compare folders (size/mtime/hash). Not built: per-pane tabs, temporary panel, column presets/sorting, keyboard shortcuts beyond palette |
+| FAR Commander (page 13) + Editor & Viewer (page 14) | Implemented | Commander: per-pane **tabs** (+/x), **sortable columns** (Name/Size/Modified/Links), **multi-select marks** (Ctrl+click, Mark all/Clear) and mark-all, link dialog (Alt+F6), attribute/dates **get and set** (confirm-gated), multi-rename preview + Apply, **split/combine** panel, hex viewer, compare folders with **copy-left/right sync** (confirm-gated, auto re-compare). Editor & Viewer: F3-style viewer with line numbers, F4-style editor with local find/replace, Save (atomic `.bak`, confirm-gated) and Undo last save, UTF-8. Not built: temporary panel, column presets, FAR keyboard shortcuts beyond palette, regex/mask multi-rename, non-UTF-8 encodings |
+| Archive extract | Implemented | `win_fs_archive_extract`: ZIP native (path-traversal guard, overwrite/skip), RAR/7z/tar via `7z.exe` or Windows `tar.exe`; CLI `fs-archive-extract` |
 | File/dir/search ops from filesystem-mcp (`win_fs_file`, `win_fs_dir`, `win_fs_search`) | Implemented | Read/write/edit/delete/move/copy/info/lines/head/tail/read_multiple/append/touch/undo_edit; list/create/remove/tree/find_empty/copy_tree/move_directory; count_pattern/search_files/compare_files (unified diff)/extract_log_lines/find_todos/find_symbols/validate_json/analyze_project. Atomic LF writes (temp + rename), per-path lock, `.bak` before write/edit; mutating ops confirm-gated; CLI `wincraft file|dir|search --op ...` |
 | FileOps UI + remaining filesystem-mcp ops (compress/decompress, run_linter, validate_config) | Partial | File/dir/search ops reachable through Ctrl+K palette forms; webapp-only `run_linter`, `validate_config`, `compress`/`decompress` not ported (archive_create/inspect cover zip) |
 | Shell console (`win_shell_powershell`, `win_shell_cmd`) | Implemented | Page 11 Shell Console (PowerShell or cmd, working dir, timeout 1-300 s, Run locked until Confirm is armed), CLI `wincraft shell --shell powershell|cmd --command ... --confirm`, timeout kill, truncated stdout/stderr, exit code |
 | File metadata (`win_fs_get/set_attributes`, `win_fs_get/set_dates`) | Implemented | Win32 attributes and created/modified/accessed timestamps (RFC 3339), CLI `fs-attributes` / `fs-dates`, mutating forms confirm-gated; UI via Ctrl+K palette forms |
-| L3 egui 13-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: nav rail with Sidebar / Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, MFT Treemap (Page 10), Shell Console (Page 11), Settings (Page 12), FAR Commander (Page 13); every MCP tool mapped in `COVERAGE` (tested) |
+| L3 egui 14-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: nav rail with Sidebar / Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, MFT Treemap (Page 10), Shell Console (Page 11), Settings (Page 12), FAR Commander (Page 13), Editor & Viewer (Page 14); every MCP tool mapped in `COVERAGE` (tested) |
 | Welcome overlay + Settings view | Implemented | First-run welcome (3 starter actions, persisted startup preference in `welcome.json`); Page 12 Settings (safety toggles, default view, folders, LLM/MCP facts, startup) is the Edit > Preferences target |
 | App language (DE/EN) | Partial | Suite chrome and WinCraft nav, menus, top bar, settings, welcome are German/English; the 7-locale `craft-i18n` TSV catalogs (`i18n/*.tsv`, craft-gates `i18n`) are not cut yet - remaining view body labels are English |
 | CPU audit + thermals | Implemented | v0.2.0: `win_cpu_audit`, `win_thermal_status`, Page 3 |
