@@ -1,16 +1,20 @@
+#![recursion_limit = "1024"]
 //! `wincraft-core`: L1 core for WinCraft.
 //! Subsumes Windows host operations, RAM Weeder, Restart Manager file-lock inspection,
 //! high-speed FileOps, NSSM-safe service control, and auto-backed-up Registry operations
 //! behind a single deterministic `dispatch` bus.
 
 pub mod cpu_audit;
+pub mod dirapi;
 pub mod export;
+pub mod fileapi;
 pub mod filemeta;
 pub mod fileops;
 pub mod hash;
 pub mod locks;
 pub mod mcp_tools;
 pub mod proc_ports;
+pub mod searchapi;
 pub mod shell;
 pub mod sysadmin;
 pub mod wiztree;
@@ -271,6 +275,15 @@ pub enum Command {
         modified: Option<String>,
         accessed: Option<String>,
         confirm: bool,
+    },
+    FsFile {
+        args: fileapi::FileOpArgs,
+    },
+    FsDir {
+        args: dirapi::DirOpArgs,
+    },
+    FsSearch {
+        args: searchapi::SearchOpArgs,
     },
 }
 
@@ -543,6 +556,27 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             read_only: false,
             confirm_gated: true,
             description: "Set created, modified and/or accessed timestamps (RFC 3339 or 'YYYY-MM-DD HH:MM:SS' local). Requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_file",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Portmanteau file_ops: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit. Atomic LF-normalised writes with .bak; mutating operations require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_dir",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Portmanteau dir_ops: list_directory, create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory. Mutating operations require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_search",
+            domain: "files",
+            read_only: true,
+            confirm_gated: false,
+            description: "Portmanteau search_ops: count_pattern, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, analyze_project.",
         },
     ]
 }
@@ -948,6 +982,83 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             )
             .map_err(|e| WinError::new("DATES_REFUSED", e))
         }
+        Command::FsFile { args } => {
+            let op = args.operation.as_str();
+            if fileapi::is_mutating(op) {
+                if opts.read_only {
+                    return Err(WinError::new(
+                        "READ_ONLY",
+                        format!("WinCraft is in read-only mode; {op} refused"),
+                    ));
+                }
+                if !args.confirm {
+                    return Err(WinError::new(
+                        "CONFIRM_REQUIRED",
+                        format!("{op} is mutating and requires confirm=true"),
+                    ));
+                }
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(p) = &args.destination_path {
+                checked.destination_path = Some(opts.check_path_allowed(p)?);
+            }
+            if !args.paths.is_empty() {
+                let mut paths = Vec::with_capacity(args.paths.len());
+                for p in &args.paths {
+                    paths.push(opts.check_path_allowed(p)?);
+                }
+                checked.paths = paths;
+            }
+            if op == "undo_edit" || op == "undo" {
+                let p = checked
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| WinError::new("MISSING_ARG", "Missing 'path' for undo_edit"))?;
+                fileapi::undo_edit(p, args.confirm, opts.read_only)
+                    .map_err(|e| WinError::new("UNDO_REFUSED", e))
+            } else {
+                fileapi::run(op, &checked).map_err(|e| WinError::new("FILE_ERROR", e))
+            }
+        }
+        Command::FsDir { args } => {
+            let op = args.operation.as_str();
+            if dirapi::is_mutating(op) {
+                if opts.read_only {
+                    return Err(WinError::new(
+                        "READ_ONLY",
+                        format!("WinCraft is in read-only mode; {op} refused"),
+                    ));
+                }
+                if !args.confirm {
+                    return Err(WinError::new(
+                        "CONFIRM_REQUIRED",
+                        format!("{op} is mutating and requires confirm=true"),
+                    ));
+                }
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(p) = &args.destination_path {
+                checked.destination_path = Some(opts.check_path_allowed(p)?);
+            }
+            dirapi::run(op, &checked).map_err(|e| WinError::new("DIR_ERROR", e))
+        }
+        Command::FsSearch { args } => {
+            let op = args.operation.as_str();
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(p) = &args.path2 {
+                checked.path2 = Some(opts.check_path_allowed(p)?);
+            }
+            searchapi::run(op, &checked).map_err(|e| WinError::new("SEARCH_ERROR", e))
+        }
     }
 }
 
@@ -957,9 +1068,9 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn catalog_has_37_tools_and_valid_metadata() {
+    fn catalog_has_40_tools_and_valid_metadata() {
         let tools = tools_catalog();
-        assert_eq!(tools.len(), 37);
+        assert_eq!(tools.len(), 40);
         for t in &tools {
             assert!(t.name.starts_with("win_"));
             assert!(!t.description.is_empty());

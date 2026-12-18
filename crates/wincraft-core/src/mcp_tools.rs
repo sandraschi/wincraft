@@ -270,6 +270,120 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                 confirm: bool_arg("confirm", false),
             })
         }
+        "win_fs_file" | "fs_file" => {
+            let operation = str_arg("operation")
+                .ok_or_else(|| "Missing 'operation' for win_fs_file".to_string())?;
+            let str_list = |k: &str| -> Vec<String> {
+                args.get(k)
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let file_paths = if args.get("paths").is_some() {
+                str_list("paths")
+            } else {
+                str_list("file_paths")
+            };
+            Ok(Command::FsFile {
+                args: crate::fileapi::FileOpArgs {
+                    operation,
+                    path: str_arg("path").map(PathBuf::from),
+                    destination_path: str_arg("destination_path").map(PathBuf::from),
+                    content: str_arg("content"),
+                    old_string: str_arg("old_string").or_else(|| str_arg("old_str")),
+                    new_string: str_arg("new_string").or_else(|| str_arg("new_str")),
+                    paths: file_paths.into_iter().map(PathBuf::from).collect(),
+                    offset: args
+                        .get("offset")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| n as usize),
+                    limit: args
+                        .get("limit")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| n as usize),
+                    lines: u64_arg("lines", 10) as usize,
+                    replace_all: bool_arg("replace_all", false),
+                    overwrite: bool_arg("overwrite", false),
+                    create_parents: bool_arg("create_parents", true),
+                    ensure_newline: bool_arg("ensure_newline", true),
+                    max_file_size_mb: args
+                        .get("max_file_size_mb")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(10.0),
+                    confirm: bool_arg("confirm", false),
+                },
+            })
+        }
+        "win_fs_dir" | "fs_dir" => {
+            let operation = str_arg("operation")
+                .ok_or_else(|| "Missing 'operation' for win_fs_dir".to_string())?;
+            let exclude = args
+                .get("exclude_patterns")
+                .or_else(|| args.get("exclude"))
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(Command::FsDir {
+                args: crate::dirapi::DirOpArgs {
+                    operation,
+                    path: str_arg("path").map(PathBuf::from),
+                    destination_path: str_arg("destination_path").map(PathBuf::from),
+                    recursive: bool_arg("recursive", false),
+                    include_hidden: bool_arg("include_hidden", false),
+                    create_parents: bool_arg("create_parents", true),
+                    exist_ok: bool_arg("exist_ok", true),
+                    max_depth: u64_arg("max_depth", 0) as usize,
+                    pattern: str_arg("pattern"),
+                    exclude_patterns: exclude,
+                    overwrite: bool_arg("overwrite", false),
+                    confirm: bool_arg("confirm", false),
+                },
+            })
+        }
+        "win_fs_search" | "fs_search" => {
+            let operation = str_arg("operation")
+                .ok_or_else(|| "Missing 'operation' for win_fs_search".to_string())?;
+            let str_list = |k: &str| -> Vec<String> {
+                args.get(k)
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let default_recursive = matches!(
+                operation.as_str(),
+                "find_todos" | "find_symbols" | "analyze_project"
+            );
+            Ok(Command::FsSearch {
+                args: crate::searchapi::SearchOpArgs {
+                    operation,
+                    path: str_arg("path").map(PathBuf::from),
+                    path2: str_arg("path2").map(PathBuf::from),
+                    search_pattern: str_arg("search_pattern").or_else(|| str_arg("pattern")),
+                    case_sensitive: bool_arg("case_sensitive", false),
+                    recursive: bool_arg("recursive", default_recursive),
+                    include_hidden: bool_arg("include_hidden", false),
+                    max_results: u64_arg("max_results", 100) as usize,
+                    max_matches: u64_arg("max_matches", 0) as usize,
+                    max_lines: u64_arg("max_lines", 100) as usize,
+                    start_time: str_arg("start_time"),
+                    end_time: str_arg("end_time"),
+                    log_levels: str_list("log_levels"),
+                    exclude_log_levels: str_list("exclude_log_levels"),
+                },
+            })
+        }
         other => Err(format!("Unknown WinCraft MCP tool: {other}")),
     }
 }
@@ -316,6 +430,34 @@ pub fn tools_json() -> Vec<Value> {
                         "created": { "type": "string", "description": "Creation timestamp for win_fs_set_dates (RFC 3339 or YYYY-MM-DD HH:MM:SS local)" },
                         "modified": { "type": "string", "description": "Modification timestamp for win_fs_set_dates" },
                         "accessed": { "type": "string", "description": "Access timestamp for win_fs_set_dates" },
+                        "operation": { "type": "string", "description": "Operation name for win_fs_file / win_fs_dir / win_fs_search" },
+                        "destination_path": { "type": "string", "description": "Destination for move/copy/copy_tree/move_directory" },
+                        "content": { "type": "string", "description": "File content for write_file / append_file" },
+                        "old_string": { "type": "string", "description": "Text to replace for edit_file (alias old_str)" },
+                        "new_string": { "type": "string", "description": "Replacement for edit_file (alias new_str)" },
+                        "paths": { "type": "array", "items": { "type": "string" }, "description": "File paths for read_multiple_files" },
+                        "offset": { "type": "integer", "description": "0-based line offset for read_file_lines" },
+                        "limit": { "type": "integer", "description": "Line limit for read_file_lines" },
+                        "lines": { "type": "integer", "description": "Number of lines for head_file / tail_file (default 10)" },
+                        "replace_all": { "type": "boolean", "description": "edit_file: replace every occurrence (default false: first only)" },
+                        "overwrite": { "type": "boolean", "description": "Allow replacing an existing destination" },
+                        "create_parents": { "type": "boolean", "description": "Create missing parent directories (default true)" },
+                        "ensure_newline": { "type": "boolean", "description": "append_file: add a newline if the file does not end with one (default true)" },
+                        "exist_ok": { "type": "boolean", "description": "create_directory: succeed when the directory already exists (default true)" },
+                        "max_depth": { "type": "integer", "description": "directory_tree depth (default 3) or list_directory depth (default 2)" },
+                        "search_pattern": { "type": "string", "description": "Text/glob/pattern for count_pattern, search_files (filename glob), find_symbols (filter); alias pattern" },
+                        "exclude_patterns": { "type": "array", "items": { "type": "string" }, "description": "directory_tree: glob patterns to exclude" },
+                        "path2": { "type": "string", "description": "Second file for compare_files" },
+                        "case_sensitive": { "type": "boolean", "description": "count_pattern: case-sensitive match" },
+                        "recursive": { "type": "boolean", "description": "Search/walk subdirectories" },
+                        "include_hidden": { "type": "boolean", "description": "Include dot-prefixed entries" },
+                        "max_results": { "type": "integer", "description": "Cap for search_files / find_todos / find_symbols / analyze_project" },
+                        "max_matches": { "type": "integer", "description": "compare_files diff line cap (default 200)" },
+                        "max_lines": { "type": "integer", "description": "extract_log_lines line cap (default 100)" },
+                        "start_time": { "type": "string", "description": "extract_log_lines: ISO timestamp lower bound" },
+                        "end_time": { "type": "string", "description": "extract_log_lines: ISO timestamp upper bound" },
+                        "log_levels": { "type": "array", "items": { "type": "string" }, "description": "extract_log_lines: include lines containing any level (e.g. ERROR)" },
+                        "exclude_log_levels": { "type": "array", "items": { "type": "string" }, "description": "extract_log_lines: drop lines containing any level" },
                         "confirm": { "type": "boolean", "description": "Required true for mutating verbs" }
                     }
                 }
