@@ -449,6 +449,20 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                 },
             })
         }
+        "win_fs_archive_extract" | "fs_archive_extract" => {
+            let archive = str_arg("archive")
+                .or_else(|| str_arg("path"))
+                .ok_or_else(|| "Missing 'archive' for win_fs_archive_extract".to_string())?;
+            let destination = str_arg("destination")
+                .or_else(|| str_arg("destination_path"))
+                .ok_or_else(|| "Missing 'destination' for win_fs_archive_extract".to_string())?;
+            Ok(Command::FsArchiveExtract {
+                archive: PathBuf::from(archive),
+                destination: PathBuf::from(destination),
+                overwrite: bool_arg("overwrite", false),
+                confirm: bool_arg("confirm", false),
+            })
+        }
         "win_fs_hex" | "fs_hex" | "hex_dump" | "read_hex" => {
             let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
             Ok(Command::FsHex {
@@ -554,6 +568,8 @@ pub fn tools_json() -> Vec<Value> {
                         "part_size_bytes": { "type": "integer", "description": "win_fs_split split: bytes per part (default 10 MB)" },
                         "length": { "type": "integer", "description": "win_fs_hex: bytes to dump (default 256, max 4096)" },
                         "mode": { "type": "string", "description": "win_fs_compare_trees: size | mtime | hash (default size)" },
+                        "archive": { "type": "string", "description": "Archive path for win_fs_archive_extract (alias path)" },
+                        "destination": { "type": "string", "description": "Extraction directory for win_fs_archive_extract (alias destination_path)" },
                         "confirm": { "type": "boolean", "description": "Required true for mutating verbs" }
                     }
                 }

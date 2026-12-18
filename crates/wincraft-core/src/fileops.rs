@@ -745,9 +745,241 @@ pub fn fs_archive_create(
     }))
 }
 
+/// Extract a ZIP natively (zip crate) or `.rar` / `.7z` / other archive formats
+/// through an installed extractor: `7z.exe` when present, else Windows
+/// `tar.exe` (bsdtar / libarchive). ZIP entries that escape the destination are
+/// skipped.
+pub fn fs_archive_extract(
+    archive_path: &Path,
+    destination: &Path,
+    overwrite: bool,
+    confirm: bool,
+    read_only: bool,
+) -> Result<serde_json::Value, String> {
+    if read_only {
+        return Err("WinCraft is in read-only mode; fs_archive_extract refused".to_string());
+    }
+    if !confirm {
+        return Err("fs_archive_extract is mutating and requires confirm=true".to_string());
+    }
+    if !archive_path.is_file() {
+        return Err(format!("Archive not found: {}", archive_path.display()));
+    }
+    fs::create_dir_all(destination).map_err(|e| {
+        format!(
+            "Failed to create destination {}: {e}",
+            destination.display()
+        )
+    })?;
+
+    let ext = archive_path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if ext == "zip" {
+        return extract_zip(archive_path, destination, overwrite);
+    }
+
+    // RAR / 7z / tar / gz etc. via external extractors.
+    let mut errors: Vec<String> = Vec::new();
+    if let Some(seven) = find_7z() {
+        let out = std::process::Command::new(&seven)
+            .arg("x")
+            .arg("-y")
+            .arg(format!("-o{}", destination.display()))
+            .arg(archive_path)
+            .output()
+            .map_err(|e| format!("Failed to run {}: {e}", seven.display()))?;
+        if out.status.success() {
+            let (files, bytes) = count_tree(destination);
+            return Ok(serde_json::json!({
+                "success": true,
+                "archive": archive_path.display().to_string(),
+                "destination": destination.display().to_string(),
+                "format": ext,
+                "tool": seven.display().to_string(),
+                "files_extracted": files,
+                "bytes_extracted": bytes,
+                "overwrite_honoured": false,
+            }));
+        }
+        errors.push(format!(
+            "7z exit {}: {}",
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    } else {
+        errors.push("7z.exe not found".to_string());
+    }
+    // Windows bsdtar (libarchive) can read rar, 7z, tar and compressed tar.
+    let tar = PathBuf::from(r"C:\Windows\System32\tar.exe");
+    if tar.is_file() {
+        let out = std::process::Command::new(&tar)
+            .arg("-xf")
+            .arg(archive_path)
+            .arg("-C")
+            .arg(destination)
+            .output();
+        match out {
+            Ok(o) if o.status.success() => {
+                let (files, bytes) = count_tree(destination);
+                return Ok(serde_json::json!({
+                    "success": true,
+                    "archive": archive_path.display().to_string(),
+                    "destination": destination.display().to_string(),
+                    "format": ext,
+                    "tool": tar.display().to_string(),
+                    "files_extracted": files,
+                    "bytes_extracted": bytes,
+                    "overwrite_honoured": false,
+                }));
+            }
+            Ok(o) => errors.push(format!(
+                "tar.exe exit {}: {}",
+                o.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&o.stderr).trim()
+            )),
+            Err(e) => errors.push(format!("tar.exe failed: {e}")),
+        }
+    }
+    Err(format!(
+        "No extractor succeeded for .{ext} archive {} (install 7-Zip or use a .zip): {}",
+        archive_path.display(),
+        errors.join("; ")
+    ))
+}
+
+fn find_7z() -> Option<PathBuf> {
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in path_var.split(';') {
+            let candidate = Path::new(dir).join("7z.exe");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    for base in [r"C:\Program Files\7-Zip", r"C:\Program Files (x86)\7-Zip"] {
+        let candidate = Path::new(base).join("7z.exe");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn count_tree(root: &Path) -> (u64, u64) {
+    let mut files = 0u64;
+    let mut bytes = 0u64;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.is_file() {
+                files += 1;
+                bytes += p.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    (files, bytes)
+}
+
+fn extract_zip(
+    archive_path: &Path,
+    destination: &Path,
+    overwrite: bool,
+) -> Result<serde_json::Value, String> {
+    let file = File::open(archive_path)
+        .map_err(|e| format!("Failed to open {}: {e}", archive_path.display()))?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|e| format!("Invalid zip archive {}: {e}", archive_path.display()))?;
+    let mut files_extracted = 0u64;
+    let mut bytes_extracted = 0u64;
+    let mut skipped_existing = 0u64;
+    let mut skipped_unsafe = 0u64;
+    for i in 0..zip.len() {
+        let mut entry = zip
+            .by_index(i)
+            .map_err(|e| format!("Failed reading zip entry {i}: {e}"))?;
+        let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+            skipped_unsafe += 1;
+            continue;
+        };
+        let out_path = destination.join(&rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path)
+                .map_err(|e| format!("Failed to create {}: {e}", out_path.display()))?;
+            continue;
+        }
+        if out_path.exists() && !overwrite {
+            skipped_existing += 1;
+            continue;
+        }
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+        }
+        let mut out = File::create(&out_path)
+            .map_err(|e| format!("Failed to create {}: {e}", out_path.display()))?;
+        let copied = std::io::copy(&mut entry, &mut out)
+            .map_err(|e| format!("Failed extracting {}: {e}", out_path.display()))?;
+        files_extracted += 1;
+        bytes_extracted += copied;
+    }
+    Ok(serde_json::json!({
+        "success": true,
+        "archive": archive_path.display().to_string(),
+        "destination": destination.display().to_string(),
+        "format": "zip",
+        "tool": "zip (native)",
+        "files_extracted": files_extracted,
+        "bytes_extracted": bytes_extracted,
+        "skipped_existing": skipped_existing,
+        "skipped_unsafe": skipped_unsafe,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_create_then_extract_roundtrip() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let src = tmp.path().join("src");
+        if fs::create_dir_all(src.join("sub")).is_err() {
+            return;
+        }
+        if fs::write(src.join("a.txt"), b"alpha").is_err()
+            || fs::write(src.join("sub/b.txt"), b"beta").is_err()
+        {
+            return;
+        }
+        let zip = tmp.path().join("pack.zip");
+        let created =
+            fs_archive_create(&src, &zip, true, false).unwrap_or_else(|_| serde_json::json!({}));
+        assert_eq!(created["files_added"], serde_json::json!(2));
+        let out = tmp.path().join("out");
+        let extracted = fs_archive_extract(&zip, &out, false, true, false)
+            .unwrap_or_else(|_| serde_json::json!({}));
+        assert_eq!(extracted["files_extracted"], serde_json::json!(2));
+        assert!(out.join("a.txt").is_file());
+        assert_eq!(fs::read(out.join("sub/b.txt")).unwrap_or_default(), b"beta");
+        // Second extraction without overwrite skips existing files.
+        let again = fs_archive_extract(&zip, &out, false, true, false)
+            .unwrap_or_else(|_| serde_json::json!({}));
+        assert_eq!(again["files_extracted"], serde_json::json!(0));
+        assert_eq!(again["skipped_existing"], serde_json::json!(2));
+        // Gates.
+        assert!(fs_archive_extract(&zip, &out, false, false, false).is_err());
+        assert!(fs_archive_extract(&zip, &out, false, true, true).is_err());
+    }
 
     #[test]
     fn backup_write_normalizes_crlf_to_lf() {

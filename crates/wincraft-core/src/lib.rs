@@ -302,6 +302,12 @@ pub enum Command {
     FsCompareTrees {
         args: farops::CompareTreesArgs,
     },
+    FsArchiveExtract {
+        archive: PathBuf,
+        destination: PathBuf,
+        overwrite: bool,
+        confirm: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -629,6 +635,13 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             read_only: true,
             confirm_gated: false,
             description: "Compare two directory trees by size, mtime or SHA-256 content hash: only_in_left, only_in_right, different, identical counts (FAR folder compare backend).",
+        },
+        ToolSpec {
+            name: "win_fs_archive_extract",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Extract an archive: ZIP natively (path-traversal guarded, overwrite flag), RAR/7z/tar through 7z.exe when installed else Windows tar.exe (bsdtar). Requires confirm=true.",
         },
     ]
 }
@@ -1198,6 +1211,17 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             }
             farops::compare_trees(&checked).map_err(|e| WinError::new("COMPARE_ERROR", e))
         }
+        Command::FsArchiveExtract {
+            archive,
+            destination,
+            overwrite,
+            confirm,
+        } => {
+            let src = opts.check_path_allowed(archive)?;
+            let dst = opts.check_path_allowed(destination)?;
+            fileops::fs_archive_extract(&src, &dst, *overwrite, *confirm, opts.read_only)
+                .map_err(|e| WinError::new("ARCHIVE_REFUSED", e))
+        }
     }
 }
 
@@ -1207,9 +1231,9 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn catalog_has_45_tools_and_valid_metadata() {
+    fn catalog_has_46_tools_and_valid_metadata() {
         let tools = tools_catalog();
-        assert_eq!(tools.len(), 45);
+        assert_eq!(tools.len(), 46);
         for t in &tools {
             assert!(t.name.starts_with("win_"));
             assert!(!t.description.is_empty());
