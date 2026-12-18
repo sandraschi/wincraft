@@ -467,6 +467,17 @@ enum Verb {
         #[arg(long, default_value_t = 256)]
         length: usize,
     },
+    /// Extract an archive (ZIP native; RAR/7z/tar via 7z.exe or tar.exe)
+    FsArchiveExtract {
+        #[arg(long)]
+        archive: PathBuf,
+        #[arg(long)]
+        destination: PathBuf,
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// Compare two directory trees (size | mtime | hash)
     CompareTrees {
         #[arg(long)]
@@ -871,6 +882,17 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                 length,
             },
         }),
+        Verb::FsArchiveExtract {
+            archive,
+            destination,
+            overwrite,
+            confirm,
+        } => Some(Command::FsArchiveExtract {
+            archive,
+            destination,
+            overwrite,
+            confirm,
+        }),
         Verb::CompareTrees {
             path,
             path2,
@@ -1258,7 +1280,7 @@ mod tests {
             .map(|a| a.len())
             .unwrap_or(0);
         assert_eq!(count, wincraft_core::tools_catalog().len());
-        assert_eq!(count, 45);
+        assert_eq!(count, 46);
     }
 
     #[test]
