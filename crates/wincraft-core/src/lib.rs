@@ -12,6 +12,7 @@ pub mod fileapi;
 pub mod filemeta;
 pub mod fileops;
 pub mod hash;
+pub mod jsonops;
 pub mod links;
 pub mod locks;
 pub mod mcp_tools;
@@ -19,6 +20,7 @@ pub mod proc_ports;
 pub mod searchapi;
 pub mod shell;
 pub mod sysadmin;
+pub mod winadmin;
 pub mod wiztree;
 
 pub use export::{
@@ -307,6 +309,25 @@ pub enum Command {
         destination: PathBuf,
         overwrite: bool,
         confirm: bool,
+    },
+    FsCompress {
+        operation: String,
+        format: String,
+        source: PathBuf,
+        destination: PathBuf,
+        overwrite: bool,
+        confirm: bool,
+    },
+    FsHashAlgo {
+        path: PathBuf,
+        algorithm: String,
+    },
+    WinJson {
+        args: jsonops::JsonOpArgs,
+    },
+    WinAdmin {
+        area: String,
+        args: Box<winadmin::WinAdminArgs>,
     },
 }
 
@@ -642,6 +663,90 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             read_only: false,
             confirm_gated: true,
             description: "Extract an archive: ZIP natively (path-traversal guarded, overwrite flag), RAR/7z/tar through 7z.exe when installed else Windows tar.exe (bsdtar). Requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_compress",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Compress or decompress a path: zip (native create/extract) or tar/gztar (Windows tar.exe). overwrite required to replace an existing destination. Requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_json",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "JSON utilities: read (summary + value if small), validate, format, write, patch (RFC 7386 merge patch), extract_from_text. write/patch are confirm-gated and use atomic .bak writes.",
+        },
+        ToolSpec {
+            name: "win_sys_query",
+            domain: "system",
+            read_only: true,
+            confirm_gated: false,
+            description: "Host queries: info (OS/CPU/RAM/uptime), memory, network adapters, performance counters snapshot, health checks, test_port (TCP connect + latency), wmi_query (WQL via CIM).",
+        },
+        ToolSpec {
+            name: "win_proc_mgmt",
+            domain: "processes",
+            read_only: false,
+            confirm_gated: true,
+            description: "Process management: info (PID details: command line, exe, parent), resources (top processes by CPU/memory), kill (confirm-gated, protected allowlist via the RAM Weeder guard).",
+        },
+        ToolSpec {
+            name: "win_env_vars",
+            domain: "system",
+            read_only: false,
+            confirm_gated: true,
+            description: "Environment variables: list, get, set, delete for user or machine scope. set/delete require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_firewall",
+            domain: "network",
+            read_only: false,
+            confirm_gated: true,
+            description: "Windows Firewall rules (list with filter, add, delete) and network diagnostics (ipconfig, route, DNS servers). add/delete require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_acl",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "NTFS permissions via icacls: get, grant, revoke, inheritance (enable/disable/remove). Mutating ops require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_task_admin",
+            domain: "system",
+            read_only: false,
+            confirm_gated: true,
+            description: "Scheduled task management via schtasks: create (ONCE/DAILY/WEEKLY/MONTHLY/HOURLY/ONLOGON/ONSTART/ONIDLE), delete, run. Requires confirm=true. Listing stays in win_task_list.",
+        },
+        ToolSpec {
+            name: "win_reg_admin",
+            domain: "system",
+            read_only: false,
+            confirm_gated: true,
+            description: "Registry administration: list_keys, delete (value or key), export to .reg, import from .reg. Mutating ops require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_event_admin",
+            domain: "system",
+            read_only: false,
+            confirm_gated: true,
+            description: "Event logs: query (channel, level, provider, limit), list_channels, export .evtx, clear (optional backup path). export/clear require confirm=true.",
+        },
+        ToolSpec {
+            name: "win_apps",
+            domain: "system",
+            read_only: false,
+            confirm_gated: true,
+            description: "Installed programs: list (uninstall registry keys, filter, limit) and uninstall (runs the registered QuietUninstallString/UninstallString via cmd in the background). Uninstall requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_accounts",
+            domain: "system",
+            read_only: false,
+            confirm_gated: true,
+            description: "Local users and groups via net.exe: list_users, list_groups, group_members, add_user, remove_user, set_password, manage_group (add/remove). Mutating ops require confirm=true.",
         },
     ]
 }
@@ -1222,6 +1327,102 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             fileops::fs_archive_extract(&src, &dst, *overwrite, *confirm, opts.read_only)
                 .map_err(|e| WinError::new("ARCHIVE_REFUSED", e))
         }
+        Command::FsCompress {
+            operation,
+            format,
+            source,
+            destination,
+            overwrite,
+            confirm,
+        } => {
+            let src = opts.check_path_allowed(source)?;
+            let dst = opts.check_path_allowed(destination)?;
+            fileops::fs_compress(
+                operation,
+                format,
+                &src,
+                &dst,
+                *overwrite,
+                *confirm,
+                opts.read_only,
+            )
+            .map_err(|e| WinError::new("COMPRESS_REFUSED", e))
+        }
+        Command::FsHashAlgo { path, algorithm } => {
+            let p = opts.check_path_allowed(path)?;
+            let algo = algorithm.to_ascii_lowercase();
+            let (digest, size) = match algo.as_str() {
+                "sha256" => hash::sha256_file(&p),
+                "sha1" => hash::sha1_file(&p),
+                "md5" => hash::md5_file(&p),
+                other => {
+                    return Err(WinError::new(
+                        "HASH_ERROR",
+                        format!("Unsupported hash algorithm '{other}' (use sha256, sha1 or md5)"),
+                    ))
+                }
+            }
+            .map_err(|e| WinError::new("HASH_ERROR", e.to_string()))?;
+            let mut payload = serde_json::json!({
+                "file": p.display().to_string(),
+                "algorithm": algo,
+                "hash": digest,
+                "size_bytes": size,
+            });
+            if algo == "sha256" {
+                payload["sha256"] = serde_json::json!(digest);
+            }
+            Ok(payload)
+        }
+        Command::WinJson { args } => {
+            let op = args.operation.as_str();
+            if matches!(op, "write" | "write_json" | "patch" | "patch_json") {
+                if opts.read_only {
+                    return Err(WinError::new(
+                        "READ_ONLY",
+                        format!("WinCraft is in read-only mode; json {op} refused"),
+                    ));
+                }
+                if !args.confirm {
+                    return Err(WinError::new(
+                        "CONFIRM_REQUIRED",
+                        format!("json {op} is mutating and requires confirm=true"),
+                    ));
+                }
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            jsonops::run(&checked).map_err(|e| WinError::new("JSON_ERROR", e))
+        }
+        Command::WinAdmin { area, args } => {
+            winadmin::check_area(area).map_err(|e| WinError::new("ADMIN_ERROR", e))?;
+            let op = args.operation.as_str();
+            if winadmin::is_mutating(area, op) {
+                if opts.read_only {
+                    return Err(WinError::new(
+                        "READ_ONLY",
+                        format!("WinCraft is in read-only mode; {area} {op} refused"),
+                    ));
+                }
+                if !args.confirm {
+                    return Err(WinError::new(
+                        "CONFIRM_REQUIRED",
+                        format!("{area} {op} is mutating and requires confirm=true"),
+                    ));
+                }
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(d) = &args.destination {
+                checked.destination = Some(opts.check_path_allowed(d)?);
+            }
+            winadmin::run(area, &checked, opts.read_only)
+                .map_err(|e| WinError::new("ADMIN_ERROR", e))
+        }
     }
 }
 
@@ -1231,9 +1432,9 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn catalog_has_46_tools_and_valid_metadata() {
+    fn catalog_has_58_tools_and_valid_metadata() {
         let tools = tools_catalog();
-        assert_eq!(tools.len(), 46);
+        assert_eq!(tools.len(), 58);
         for t in &tools {
             assert!(t.name.starts_with("win_"));
             assert!(!t.description.is_empty());

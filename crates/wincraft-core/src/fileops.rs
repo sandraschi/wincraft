@@ -943,9 +943,205 @@ fn extract_zip(
     }))
 }
 
+fn find_tar() -> Option<PathBuf> {
+    let native = PathBuf::from(r"C:\Windows\System32\tar.exe");
+    if native.is_file() {
+        return Some(native);
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in path_var.split(';') {
+            let c = Path::new(dir).join("tar.exe");
+            if c.is_file() {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+/// `compress` / `decompress` from filesystem-mcp: `zip` via the native
+/// create/extract, `tar` / `gztar` through Windows `tar.exe` (bsdtar).
+pub fn fs_compress(
+    operation: &str,
+    format: &str,
+    source: &Path,
+    destination: &Path,
+    overwrite: bool,
+    confirm: bool,
+    read_only: bool,
+) -> Result<serde_json::Value, String> {
+    if read_only {
+        return Err("WinCraft is in read-only mode; compress/decompress refused".to_string());
+    }
+    if !confirm {
+        return Err("compress/decompress is mutating and requires confirm=true".to_string());
+    }
+    let fmt = if format.trim().is_empty() {
+        match source
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+            .as_str()
+        {
+            "zip" => "zip".to_string(),
+            "tar" => "tar".to_string(),
+            "gz" | "tgz" => "gztar".to_string(),
+            _ => String::new(),
+        }
+    } else {
+        format.trim().to_lowercase()
+    };
+    match operation {
+        "compress" | "compress_path" => {
+            if !source.exists() {
+                return Err(format!("Source does not exist: {}", source.display()));
+            }
+            if destination.exists() && !overwrite {
+                return Err(format!(
+                    "Destination exists: {} (pass overwrite=true)",
+                    destination.display()
+                ));
+            }
+            if let Some(parent) = destination.parent().filter(|p| !p.as_os_str().is_empty()) {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+            }
+            match fmt.as_str() {
+                "zip" => {
+                    let v = fs_archive_create(source, destination, confirm, read_only)?;
+                    Ok(serde_json::json!({
+                        "operation": "compress",
+                        "format": "zip",
+                        "result": v,
+                    }))
+                }
+                "tar" | "gztar" | "tgz" => {
+                    let tar = find_tar().ok_or_else(|| {
+                        "tar.exe not found (Windows 10+ ships it in System32)".to_string()
+                    })?;
+                    let parent = source
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .map(Path::to_path_buf)
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    let name = source
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .ok_or_else(|| format!("Invalid source path: {}", source.display()))?;
+                    let flag = if fmt == "tar" { "-cf" } else { "-czf" };
+                    let out = std::process::Command::new(&tar)
+                        .arg(flag)
+                        .arg(destination)
+                        .arg("-C")
+                        .arg(&parent)
+                        .arg(&name)
+                        .output()
+                        .map_err(|e| format!("Failed to run tar.exe: {e}"))?;
+                    if !out.status.success() {
+                        return Err(format!(
+                            "tar.exe compress failed: {}",
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        ));
+                    }
+                    let bytes = fs::metadata(destination).map(|m| m.len()).unwrap_or(0);
+                    Ok(serde_json::json!({
+                        "operation": "compress",
+                        "format": fmt,
+                        "archive": destination.display().to_string(),
+                        "archive_bytes": bytes,
+                    }))
+                }
+                other => Err(format!(
+                    "Unknown archive format '{other}' (use zip, tar or gztar)"
+                )),
+            }
+        }
+        "decompress" | "decompress_archive" => {
+            if !source.is_file() {
+                return Err(format!("Archive not found: {}", source.display()));
+            }
+            match fmt.as_str() {
+                "zip" => {
+                    let v = fs_archive_extract(source, destination, overwrite, confirm, read_only)?;
+                    Ok(serde_json::json!({
+                        "operation": "decompress",
+                        "format": "zip",
+                        "result": v,
+                    }))
+                }
+                "tar" | "gztar" | "tgz" => {
+                    let tar = find_tar().ok_or_else(|| {
+                        "tar.exe not found (Windows 10+ ships it in System32)".to_string()
+                    })?;
+                    fs::create_dir_all(destination)
+                        .map_err(|e| format!("Failed to create {}: {e}", destination.display()))?;
+                    let out = std::process::Command::new(&tar)
+                        .arg("-xf")
+                        .arg(source)
+                        .arg("-C")
+                        .arg(destination)
+                        .output()
+                        .map_err(|e| format!("Failed to run tar.exe: {e}"))?;
+                    if !out.status.success() {
+                        return Err(format!(
+                            "tar.exe decompress failed: {}",
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        ));
+                    }
+                    let (files, bytes) = count_tree(destination);
+                    Ok(serde_json::json!({
+                        "operation": "decompress",
+                        "format": fmt,
+                        "destination": destination.display().to_string(),
+                        "files_extracted": files,
+                        "bytes_extracted": bytes,
+                        "overwrite_honoured": false,
+                    }))
+                }
+                other => Err(format!(
+                    "Cannot infer or unsupported archive format '{other}' (use zip, tar or gztar)"
+                )),
+            }
+        }
+        other => Err(format!(
+            "Unknown compress operation '{other}' (compress, decompress)"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compress_tar_and_back_and_zip_roundtrip() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let src = tmp.path().join("folder");
+        if fs::create_dir_all(&src).is_err() || fs::write(src.join("a.txt"), b"x").is_err() {
+            return;
+        }
+        let archive = tmp.path().join("pack.tar");
+        let made = fs_compress("compress", "tar", &src, &archive, false, true, false)
+            .unwrap_or_else(|_| serde_json::json!({}));
+        assert_eq!(made["operation"], serde_json::json!("compress"));
+        // Existing destination without overwrite refuses.
+        assert!(fs_compress("compress", "tar", &src, &archive, false, true, false).is_err());
+        let out = tmp.path().join("out");
+        let restored = fs_compress("decompress", "tar", &archive, &out, false, true, false)
+            .unwrap_or_else(|_| serde_json::json!({}));
+        assert_eq!(restored["files_extracted"], serde_json::json!(1));
+        assert!(out.join("folder/a.txt").is_file());
+        // Gates.
+        assert!(fs_compress("compress", "tar", &src, &archive, true, false, false).is_err());
+        assert!(fs_compress("compress", "tar", &src, &archive, true, true, true).is_err());
+        // zip through the same entry point
+        let zip_dest = tmp.path().join("pack.zip");
+        let z = fs_compress("compress", "zip", &src, &zip_dest, false, true, false)
+            .unwrap_or_else(|_| serde_json::json!({}));
+        assert_eq!(z["format"], serde_json::json!("zip"));
+    }
 
     #[test]
     fn archive_create_then_extract_roundtrip() {

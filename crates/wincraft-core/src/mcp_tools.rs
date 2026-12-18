@@ -14,6 +14,50 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
     let str_arg = |k: &str| args.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
     let bool_arg = |k: &str, def: bool| args.get(k).and_then(|v| v.as_bool()).unwrap_or(def);
     let u64_arg = |k: &str, def: u64| args.get(k).and_then(|v| v.as_u64()).unwrap_or(def);
+    let admin_from = |operation: &str| crate::winadmin::WinAdminArgs {
+        operation: operation.to_string(),
+        query: str_arg("query"),
+        channel: str_arg("channel"),
+        key: str_arg("key"),
+        name: str_arg("name"),
+        value: str_arg("value"),
+        scope: str_arg("scope"),
+        path: str_arg("path").map(PathBuf::from),
+        destination: str_arg("destination")
+            .or_else(|| str_arg("destination_path"))
+            .map(PathBuf::from),
+        host: str_arg("host"),
+        port: args.get("port").and_then(|v| v.as_u64()).map(|n| n as u16),
+        pid: args.get("pid").and_then(|v| v.as_u64()).map(|n| n as u32),
+        timeout_ms: args.get("timeout_ms").and_then(|v| v.as_u64()),
+        limit: args
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as usize),
+        level: str_arg("level"),
+        provider: str_arg("provider"),
+        action: str_arg("action"),
+        spec: str_arg("spec"),
+        direction: str_arg("direction"),
+        protocol: str_arg("protocol"),
+        local_port: str_arg("local_port"),
+        schedule: str_arg("schedule"),
+        command: str_arg("command"),
+        start_time: str_arg("start_time"),
+        start_date: str_arg("start_date"),
+        password: str_arg("password"),
+        group: str_arg("group"),
+        user: str_arg("user"),
+        confirm: bool_arg("confirm", false),
+    };
+    let admin_op = |area: &str| -> Result<Command, String> {
+        let operation = str_arg("operation")
+            .ok_or_else(|| format!("Missing 'operation' for win_{area} (or short '{area}')"))?;
+        Ok(Command::WinAdmin {
+            area: area.to_string(),
+            args: Box::new(admin_from(&operation)),
+        })
+    };
 
     match norm.as_str() {
         "win_status" | "status" => Ok(Command::Status),
@@ -80,9 +124,17 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
         }
         "win_fs_hash" | "fs_hash" => {
             let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
-            Ok(Command::FsHash {
-                path: PathBuf::from(path),
-            })
+            let algorithm = str_arg("algorithm").unwrap_or_else(|| "sha256".to_string());
+            if algorithm.eq_ignore_ascii_case("sha256") {
+                Ok(Command::FsHash {
+                    path: PathBuf::from(path),
+                })
+            } else {
+                Ok(Command::FsHashAlgo {
+                    path: PathBuf::from(path),
+                    algorithm,
+                })
+            }
         }
         "win_fs_grep" | "fs_grep" => {
             let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
@@ -485,6 +537,50 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                 },
             })
         }
+        "win_fs_compress" | "fs_compress" => {
+            let operation = str_arg("operation").ok_or_else(|| {
+                "Missing 'operation' for win_fs_compress (compress or decompress)".to_string()
+            })?;
+            let source = str_arg("source")
+                .or_else(|| str_arg("path"))
+                .ok_or_else(|| "Missing 'source' for win_fs_compress".to_string())?;
+            let destination = str_arg("destination")
+                .or_else(|| str_arg("destination_path"))
+                .ok_or_else(|| "Missing 'destination' for win_fs_compress".to_string())?;
+            Ok(Command::FsCompress {
+                operation,
+                format: str_arg("format").unwrap_or_default(),
+                source: PathBuf::from(source),
+                destination: PathBuf::from(destination),
+                overwrite: bool_arg("overwrite", false),
+                confirm: bool_arg("confirm", false),
+            })
+        }
+        "win_json" | "json" => {
+            let operation = str_arg("operation")
+                .ok_or_else(|| "Missing 'operation' for win_json".to_string())?;
+            Ok(Command::WinJson {
+                args: crate::jsonops::JsonOpArgs {
+                    operation,
+                    path: str_arg("path").map(PathBuf::from),
+                    value: args.get("value").cloned(),
+                    patch: args.get("patch").cloned(),
+                    text: str_arg("text"),
+                    compact: bool_arg("compact", false),
+                    confirm: bool_arg("confirm", false),
+                },
+            })
+        }
+        "win_sys_query" | "sys_query" => admin_op("sys_query"),
+        "win_proc_mgmt" | "proc_mgmt" => admin_op("proc_mgmt"),
+        "win_env_vars" | "env_vars" => admin_op("env_vars"),
+        "win_firewall" | "firewall" => admin_op("firewall"),
+        "win_acl" | "acl" => admin_op("acl"),
+        "win_task_admin" | "task_admin" => admin_op("task_admin"),
+        "win_reg_admin" | "reg_admin" => admin_op("reg_admin"),
+        "win_event_admin" | "event_admin" => admin_op("event_admin"),
+        "win_apps" | "apps" => admin_op("apps"),
+        "win_accounts" | "accounts" => admin_op("accounts"),
         other => Err(format!("Unknown WinCraft MCP tool: {other}")),
     }
 }
@@ -517,7 +613,7 @@ pub fn tools_json() -> Vec<Value> {
                         "name": { "type": "string", "description": "Service name for win_svc_control" },
                         "action": { "type": "string", "description": "start | stop | restart" },
                         "key": { "type": "string", "description": "Registry key path" },
-                        "value": { "type": "string", "description": "Registry value name" },
+                        "value": { "type": "string", "description": "Registry value name, env var value, or any JSON value for win_json write" },
                         "data": { "type": "string", "description": "Registry value data" },
                         "channel": { "type": "string", "description": "Event log channel (System or Application)" },
                         "min_cpu_seconds": { "type": "number", "description": "Minimum cumulative CPU seconds threshold for audit" },
@@ -571,7 +667,28 @@ pub fn tools_json() -> Vec<Value> {
                         "find": { "type": "string", "description": "win_fs_hex: byte text to search for from offset; dump starts at the match (match_offset, null if not found)" },
                         "mode": { "type": "string", "description": "win_fs_compare_trees: size | mtime | hash (default size)" },
                         "archive": { "type": "string", "description": "Archive path for win_fs_archive_extract (alias path)" },
-                        "destination": { "type": "string", "description": "Extraction directory for win_fs_archive_extract (alias destination_path)" },
+                        "destination": { "type": "string", "description": "Extraction directory (win_fs_archive_extract) or destination path (win_fs_compress, admin exports)" },
+                        "source": { "type": "string", "description": "Source path for win_fs_compress" },
+                        "format": { "type": "string", "description": "win_fs_compress: zip | tar | gztar (default inferred from extension)" },
+                        "algorithm": { "type": "string", "description": "win_fs_hash: sha256 (default) | sha1 | md5" },
+                        "text": { "type": "string", "description": "win_json extract_from_text: arbitrary text to scan" },
+                        "patch": { "type": "object", "description": "win_json patch: RFC 7386 merge patch object" },
+                        "compact": { "type": "boolean", "description": "win_json write/patch/format: emit compact JSON instead of pretty" },
+                        "host": { "type": "string", "description": "sys_query test_port: host name or IP" },
+                        "timeout_ms": { "type": "integer", "description": "sys_query test_port: connect timeout in milliseconds (default 2000)" },
+                        "level": { "type": "string", "description": "event_admin query: critical | error | warning | information | verbose" },
+                        "provider": { "type": "string", "description": "event_admin query: provider name filter" },
+                        "scope": { "type": "string", "description": "env_vars: user (default) | machine" },
+                        "spec": { "type": "string", "description": "acl grant/revoke: icacls permission spec (e.g. DOMAIN\\user:R)" },
+                        "direction": { "type": "string", "description": "firewall add: inbound | outbound (default inbound)" },
+                        "protocol": { "type": "string", "description": "firewall add: TCP | UDP | Any (default TCP)" },
+                        "local_port": { "type": "string", "description": "firewall add: local port(s), digits/commas/dashes" },
+                        "schedule": { "type": "string", "description": "task_admin create: ONCE | DAILY | WEEKLY | MONTHLY | HOURLY | ONLOGON | ONSTART | ONIDLE (default ONCE)" },
+                        "start_time": { "type": "string", "description": "task_admin create: HH:MM start time (default 09:00)" },
+                        "start_date": { "type": "string", "description": "task_admin create: YYYY/MM/DD start date" },
+                        "password": { "type": "string", "description": "accounts add_user/set_password: account password" },
+                        "group": { "type": "string", "description": "accounts group_members/manage_group: group name" },
+                        "user": { "type": "string", "description": "accounts manage_group: user name to add or remove" },
                         "confirm": { "type": "boolean", "description": "Required true for mutating verbs" }
                     }
                 }

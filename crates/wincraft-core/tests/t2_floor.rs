@@ -452,9 +452,9 @@ fn output_format_parse_and_extension_matrix() {
 // ---------- dispatch bus ----------
 
 #[test]
-fn tools_catalog_has_46_confirm_gated_mutations() {
+fn tools_catalog_has_58_confirm_gated_mutations() {
     let tools = tools_catalog();
-    assert_eq!(tools.len(), 46);
+    assert_eq!(tools.len(), 58);
     for t in &tools {
         if !t.read_only {
             assert!(
@@ -523,6 +523,114 @@ fn shell_and_filemeta_tools_respect_confirm_and_readonly_gates() {
     assert!(attrs.is_ok(), "attribute read is read-only");
     let get_dates = Command::FsGetDates { path: file };
     assert!(dispatch(&get_dates, &read_write).is_ok());
+}
+
+#[test]
+fn parity_batch_gates_and_json_and_admin_reads() {
+    let opts = ExecOptions::default();
+    // WinAdmin mutating op refuses without confirm, runs read-only ops.
+    let env_set = Command::WinAdmin {
+        area: "env_vars".to_string(),
+        args: Box::new(wincraft_core::winadmin::WinAdminArgs {
+            operation: "set".to_string(),
+            name: Some("WINCRAFT_TEST_VAR".to_string()),
+            value: Some("1".to_string()),
+            scope: Some("user".to_string()),
+            confirm: false,
+            ..Default::default()
+        }),
+    };
+    let refused = dispatch(&env_set, &opts);
+    assert!(refused.is_err(), "env set needs confirm");
+    let ro = ExecOptions {
+        read_only: true,
+        ..Default::default()
+    };
+    let mut confirmed = env_set.clone();
+    if let Command::WinAdmin { args, .. } = &mut confirmed {
+        args.confirm = true;
+    }
+    assert!(
+        dispatch(&confirmed, &ro).is_err(),
+        "read-only blocks env set"
+    );
+
+    // Unknown area errors cleanly.
+    let bad_area = Command::WinAdmin {
+        area: "nope".to_string(),
+        args: Box::new(wincraft_core::winadmin::WinAdminArgs::default()),
+    };
+    assert!(dispatch(&bad_area, &opts).is_err());
+
+    // sys_query health and test_port are read-only and shaped.
+    let health = dispatch(
+        &Command::WinAdmin {
+            area: "sys_query".to_string(),
+            args: Box::new(wincraft_core::winadmin::WinAdminArgs {
+                operation: "health".to_string(),
+                ..Default::default()
+            }),
+        },
+        &opts,
+    );
+    assert!(health.is_ok(), "health query works: {health:?}");
+
+    // win_json write needs confirm; read works.
+    let Ok(tmp) = tempfile::tempdir() else {
+        return;
+    };
+    let jf = tmp.path().join("j.json");
+    assert!(std::fs::write(&jf, r#"{"a":1}"#).is_ok());
+    let read = dispatch(
+        &Command::WinJson {
+            args: wincraft_core::jsonops::JsonOpArgs {
+                operation: "read".to_string(),
+                path: Some(jf.clone()),
+                ..Default::default()
+            },
+        },
+        &opts,
+    );
+    assert!(read.is_ok());
+    let write_no_confirm = dispatch(
+        &Command::WinJson {
+            args: wincraft_core::jsonops::JsonOpArgs {
+                operation: "write".to_string(),
+                path: Some(jf.clone()),
+                value: Some(serde_json::json!({"b": 2})),
+                confirm: false,
+                ..Default::default()
+            },
+        },
+        &opts,
+    );
+    assert!(write_no_confirm.is_err());
+
+    // Hash algorithms: md5 of "abc" via dispatch.
+    let abc = tmp.path().join("abc.txt");
+    assert!(std::fs::write(&abc, b"abc").is_ok());
+    let md5 = dispatch(
+        &Command::FsHashAlgo {
+            path: abc.clone(),
+            algorithm: "md5".to_string(),
+        },
+        &opts,
+    );
+    assert!(md5.is_ok(), "md5 failed: {md5:?}");
+    if let Ok(v) = &md5 {
+        assert_eq!(
+            v["hash"],
+            serde_json::json!("900150983cd24fb0d6963f7d28e17f72")
+        );
+    }
+    let bad_algo = dispatch(
+        &Command::FsHashAlgo {
+            path: abc,
+            algorithm: "crc32".to_string(),
+        },
+        &opts,
+    );
+    assert!(bad_algo.is_err());
 }
 
 #[test]

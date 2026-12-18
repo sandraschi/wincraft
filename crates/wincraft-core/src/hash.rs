@@ -191,9 +191,61 @@ pub fn sha256_prefix_4k(path: &Path) -> io::Result<String> {
     Ok(sha256_bytes(&buf[..n]))
 }
 
+/// Streaming MD5 of a file (compatibility with filesystem-mcp / legacy tools).
+pub fn md5_file(path: &Path) -> io::Result<(String, u64)> {
+    use md5::{Digest, Md5};
+    let mut file = File::open(path)?;
+    let mut hasher = Md5::new();
+    let mut buf = [0u8; 65_536];
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    Ok((format!("{:x}", hasher.finalize()), total))
+}
+
+/// Streaming SHA-1 of a file (compatibility with filesystem-mcp / legacy tools).
+pub fn sha1_file(path: &Path) -> io::Result<(String, u64)> {
+    use sha1::{Digest, Sha1};
+    let mut file = File::open(path)?;
+    let mut hasher = Sha1::new();
+    let mut buf = [0u8; 65_536];
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    Ok((format!("{:x}", hasher.finalize()), total))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn md5_and_sha1_vectors_on_temp_file() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let f = tmp.path().join("abc.txt");
+        if std::fs::write(&f, b"abc").is_err() {
+            return;
+        }
+        let (md5, n) = md5_file(&f).unwrap_or_default();
+        assert_eq!(n, 3);
+        assert_eq!(md5, "900150983cd24fb0d6963f7d28e17f72");
+        let (sha1, _) = sha1_file(&f).unwrap_or_default();
+        assert_eq!(sha1, "a9993e364706816aba3e25717850c26c9cd0d89d");
+    }
 
     #[test]
     fn nist_sha256_vectors() {
