@@ -55,7 +55,7 @@ Each portmanteau MCP tool has one generic CLI verb taking `--op <operation>` plu
 | `link` | `win_fs_link` | `--op create_link\|read_link\|delete_link\|link_info\|find_hardlinked`, `--path`, `--destination-path` (new link name), `--link-type hard\|symlink\|junction` (default hard), `--recursive`, `--confirm` (`create_link`/`delete_link` need it) |
 | `rename` | `win_fs_multi_rename` | `--path`, `--find`, `--replace`, `--filter GLOB`, `--rename from=to[,from2=to2]`, `--recursive`, `--case-sensitive`, `--apply` (without it: dry-run preview; applying also needs `--confirm`) |
 | `split` | `win_fs_split` | `--op split\|combine`, `--path`, `--destination-path`, `--part-size BYTES` (default 10 MB), `--overwrite`, `--confirm` (both operations are mutating) |
-| `hex` | `win_fs_hex` | `--path`, `--offset` (default 0), `--length` (default 256, max 4096) |
+| `hex` | `win_fs_hex` | `--path`, `--offset` (default 0), `--length` (default 256, max 65536), `--find TEXT` (streamed byte search from offset; dump starts at the match) |
 | `compare-trees` | `win_fs_compare_trees` | `--path A`, `--path2 B`, `--mode size\|mtime\|hash` (default size), `--max-results` |
 | `fs-archive-extract` | `win_fs_archive_extract` | `--archive FILE` (`.zip` native; `.rar`/`.7z`/tar via `7z.exe` if installed else Windows `tar.exe`), `--destination DIR`, `--overwrite` (native zip), `--confirm` (required) |
 

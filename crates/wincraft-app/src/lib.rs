@@ -352,7 +352,7 @@ pub const COVERAGE: &[(&str, &str)] = &[
     ("win_fs_split", "Ctrl+K command palette form (confirm gate)"),
     (
         "win_fs_hex",
-        "FAR Commander page hex viewer; Editor & Viewer hex support via palette",
+        "Editor & Viewer page (Hex mode: paging, byte find, copy); FAR Commander hex section",
     ),
     (
         "win_fs_compare_trees",
@@ -408,6 +408,9 @@ pub struct WinCraftApp {
     cmd_hex_path: String,
     cmd_hex_offset: String,
     cmd_hex_length: String,
+    cmd_hex_find: String,
+    cmd_hex_last_match: Option<u64>,
+    cmd_hex_meta: String,
     cmd_hex_out: Option<String>,
     cmd_cmp_left: String,
     cmd_cmp_right: String,
@@ -439,6 +442,7 @@ pub struct WinCraftApp {
     cmd_edit_replace: String,
     cmd_edit_msg: String,
     cmd_edit_viewer: bool,
+    cmd_edit_hex: bool,
     cmd_edit_loaded: bool,
     view_mode: OutputFormat,
     table_filter: String,
@@ -531,6 +535,9 @@ impl Default for WinCraftApp {
             cmd_hex_path: String::new(),
             cmd_hex_offset: "0".to_string(),
             cmd_hex_length: "256".to_string(),
+            cmd_hex_find: String::new(),
+            cmd_hex_last_match: None,
+            cmd_hex_meta: String::new(),
             cmd_hex_out: None,
             cmd_cmp_left: start_dir.clone(),
             cmd_cmp_right: String::new(),
@@ -562,6 +569,7 @@ impl Default for WinCraftApp {
             cmd_edit_replace: String::new(),
             cmd_edit_msg: String::new(),
             cmd_edit_viewer: true,
+            cmd_edit_hex: false,
             cmd_edit_loaded: false,
             view_mode: OutputFormat::Cards,
             table_filter: String::new(),
@@ -3321,33 +3329,77 @@ impl WinCraftApp {
                         egui::TextEdit::singleline(&mut self.cmd_hex_length).desired_width(60.0),
                     );
                     if ui.button(if de { "Anzeigen" } else { "Dump" }).clicked() {
-                        let offset = self.cmd_hex_offset.trim().parse::<u64>().unwrap_or(0);
-                        let length = self.cmd_hex_length.trim().parse::<usize>().unwrap_or(256);
-                        let cmd = Command::FsHex {
-                            args: wincraft_core::farops::HexArgs {
-                                path: Some(PathBuf::from(self.cmd_hex_path.trim())),
-                                offset,
-                                length,
-                            },
-                        };
-                        self.cmd_hex_out = Some(match self.exec(&cmd) {
-                            Ok(v) => v
-                                .get("hex")
-                                .and_then(|x| x.as_str())
-                                .unwrap_or("")
-                                .to_string(),
-                            Err(e) => format!("hex failed: {e}"),
-                        });
+                        self.run_hex(None);
+                    }
+                    let off = self.cmd_hex_offset.trim().parse::<u64>().unwrap_or(0);
+                    let len = self.cmd_hex_length.trim().parse::<u64>().unwrap_or(256);
+                    if ui
+                        .button(if de {
+                            "\u{25C0} Zurück"
+                        } else {
+                            "\u{25C0} Prev"
+                        })
+                        .clicked()
+                    {
+                        self.cmd_hex_offset = off.saturating_sub(len).to_string();
+                        self.run_hex(None);
+                    }
+                    if ui
+                        .button(if de {
+                            "Weiter \u{25B6}"
+                        } else {
+                            "Next \u{25B6}"
+                        })
+                        .clicked()
+                    {
+                        self.cmd_hex_offset = off.saturating_add(len).to_string();
+                        self.run_hex(None);
                     }
                 });
+                ui.horizontal(|ui| {
+                    ui.label(if de { "Bytes suchen:" } else { "Find bytes:" });
+                    ui.add(egui::TextEdit::singleline(&mut self.cmd_hex_find).desired_width(160.0));
+                    if ui.button(if de { "Suchen" } else { "Find" }).clicked() {
+                        self.run_hex(None);
+                    }
+                    if ui
+                        .button(if de { "Weitersuchen" } else { "Find next" })
+                        .clicked()
+                    {
+                        if let Some(m) = self.cmd_hex_last_match {
+                            self.cmd_hex_offset = (m + 1).to_string();
+                        }
+                        self.run_hex(None);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.cmd_hex_out.is_some(),
+                            egui::Button::new(if de { "Hex kopieren" } else { "Copy hex" }),
+                        )
+                        .clicked()
+                    {
+                        if let Some(t) = self.cmd_hex_out.clone() {
+                            ui.ctx().copy_text(t);
+                        }
+                    }
+                });
+                if !self.cmd_hex_meta.is_empty() {
+                    ui.label(RichText::new(&self.cmd_hex_meta).monospace().weak());
+                }
                 if let Some(hex) = self.cmd_hex_out.clone() {
-                    let mut text = hex;
-                    ui.add(
-                        egui::TextEdit::multiline(&mut text)
-                            .code_editor()
-                            .desired_rows(8)
-                            .desired_width(f32::INFINITY),
-                    );
+                    egui::ScrollArea::both()
+                        .id_salt("commander_hex")
+                        .max_height(260.0)
+                        .show(ui, |ui| {
+                            let mut text = hex;
+                            ui.add(
+                                egui::TextEdit::multiline(&mut text)
+                                    .code_editor()
+                                    .interactive(false)
+                                    .desired_rows(8)
+                                    .desired_width(f32::INFINITY),
+                            );
+                        });
                 }
             });
 
@@ -3533,6 +3585,70 @@ impl WinCraftApp {
         }
     }
 
+    /// Run `win_fs_hex` using the shared hex fields (path override optional).
+    fn run_hex(&mut self, path: Option<&str>) {
+        let file_path = path
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| self.cmd_hex_path.trim().to_string());
+        if file_path.is_empty() {
+            self.cmd_hex_meta = "no file selected".to_string();
+            return;
+        }
+        let offset = self.cmd_hex_offset.trim().parse::<u64>().unwrap_or(0);
+        let length = self.cmd_hex_length.trim().parse::<usize>().unwrap_or(256);
+        let find = self.cmd_hex_find.trim().to_string();
+        let cmd = Command::FsHex {
+            args: wincraft_core::farops::HexArgs {
+                path: Some(PathBuf::from(&file_path)),
+                offset,
+                length,
+                find: if find.is_empty() {
+                    None
+                } else {
+                    Some(find.clone())
+                },
+            },
+        };
+        match self.exec(&cmd) {
+            Ok(v) => {
+                let off = v.get("offset").and_then(|x| x.as_u64()).unwrap_or(offset);
+                let n = v.get("bytes_read").and_then(|x| x.as_u64()).unwrap_or(0);
+                let size = v.get("file_size").and_then(|x| x.as_u64()).unwrap_or(0);
+                let more = v.get("has_more").and_then(|x| x.as_bool()).unwrap_or(false);
+                let matched = v.get("match_offset").and_then(|x| x.as_u64());
+                let mut meta = format!(
+                    "bytes {off}..{} of {size}{}",
+                    off + n,
+                    if more { " (more)" } else { "" }
+                );
+                if !find.is_empty() {
+                    match matched {
+                        Some(m) => {
+                            meta.push_str(&format!(" - found '{find}' at {m} (0x{m:x})"));
+                            self.cmd_hex_offset = m.to_string();
+                            self.cmd_hex_last_match = Some(m);
+                        }
+                        None => {
+                            meta.push_str(&format!(" - '{find}' not found from {offset}"));
+                            self.cmd_hex_last_match = None;
+                        }
+                    }
+                }
+                self.cmd_hex_meta = meta;
+                self.cmd_hex_out = Some(
+                    v.get("hex")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                );
+            }
+            Err(e) => {
+                self.cmd_hex_out = None;
+                self.cmd_hex_meta = format!("hex failed: {e}");
+            }
+        }
+    }
+
     /// Editor & Viewer page (Page 14): F3-style viewer with line numbers and
     /// F4-style editor with local find/replace, confirm-gated Save (atomic,
     /// `.bak`) and Undo last save. UTF-8 files.
@@ -3584,6 +3700,12 @@ impl WinCraftApp {
                         self.cmd_edit_msg =
                             format!("{} lines", self.cmd_edit_content.lines().count());
                         self.cmd_edit_loaded = true;
+                        self.cmd_hex_path = self.cmd_edit_path.trim().to_string();
+                        self.cmd_hex_offset = "0".to_string();
+                        self.cmd_hex_find.clear();
+                        self.cmd_hex_last_match = None;
+                        self.cmd_hex_meta.clear();
+                        self.cmd_hex_out = None;
                     }
                     Err(e) => {
                         self.cmd_edit_msg = format!("load failed (UTF-8 only): {e}");
@@ -3591,12 +3713,36 @@ impl WinCraftApp {
                 }
             }
             if self.cmd_edit_loaded {
-                ui.selectable_value(
-                    &mut self.cmd_edit_viewer,
-                    true,
-                    if de { "Betrachter" } else { "Viewer" },
-                );
-                ui.selectable_value(&mut self.cmd_edit_viewer, false, "Editor");
+                let mode = if self.cmd_edit_hex {
+                    2
+                } else if self.cmd_edit_viewer {
+                    0
+                } else {
+                    1
+                };
+                if ui
+                    .selectable_label(mode == 0, if de { "Betrachter" } else { "Viewer" })
+                    .clicked()
+                {
+                    self.cmd_edit_viewer = true;
+                    self.cmd_edit_hex = false;
+                }
+                if ui.selectable_label(mode == 2, "Hex").clicked() {
+                    self.cmd_edit_viewer = false;
+                    self.cmd_edit_hex = true;
+                    let path = self.cmd_edit_path.trim().to_string();
+                    if self.cmd_hex_path != path {
+                        self.cmd_hex_path = path.clone();
+                        self.cmd_hex_offset = "0".to_string();
+                        self.cmd_hex_find.clear();
+                        self.cmd_hex_last_match = None;
+                    }
+                    self.run_hex(Some(&path));
+                }
+                if ui.selectable_label(mode == 1, "Editor").clicked() {
+                    self.cmd_edit_viewer = false;
+                    self.cmd_edit_hex = false;
+                }
             }
         });
         if !self.cmd_edit_msg.is_empty() {
@@ -3611,6 +3757,102 @@ impl WinCraftApp {
                 })
                 .weak(),
             );
+            return;
+        }
+        if self.cmd_edit_hex {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Offset:");
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_hex_offset).desired_width(90.0));
+                ui.label(if de { "Fenster:" } else { "Window:" });
+                for size in [256usize, 1024, 4096, 16384] {
+                    let label = size.to_string();
+                    if ui
+                        .selectable_label(self.cmd_hex_length == label, label.as_str())
+                        .clicked()
+                    {
+                        self.cmd_hex_length = label;
+                        self.run_hex(None);
+                    }
+                }
+                ui.separator();
+                let off = self.cmd_hex_offset.trim().parse::<u64>().unwrap_or(0);
+                let len = self.cmd_hex_length.trim().parse::<u64>().unwrap_or(256);
+                if ui.button(if de { "Erste" } else { "First" }).clicked() {
+                    self.cmd_hex_offset = "0".to_string();
+                    self.cmd_hex_last_match = None;
+                    self.run_hex(None);
+                }
+                if ui
+                    .button(if de {
+                        "\u{25C0} Zurück"
+                    } else {
+                        "\u{25C0} Prev"
+                    })
+                    .clicked()
+                {
+                    self.cmd_hex_offset = off.saturating_sub(len).to_string();
+                    self.run_hex(None);
+                }
+                if ui
+                    .button(if de {
+                        "Weiter \u{25B6}"
+                    } else {
+                        "Next \u{25B6}"
+                    })
+                    .clicked()
+                {
+                    self.cmd_hex_offset = off.saturating_add(len).to_string();
+                    self.run_hex(None);
+                }
+                if ui.button("Go").clicked() {
+                    self.run_hex(None);
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(if de { "Bytes suchen:" } else { "Find bytes:" });
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_hex_find).desired_width(160.0));
+                if ui.button(if de { "Suchen" } else { "Find" }).clicked() {
+                    self.run_hex(None);
+                }
+                if ui
+                    .button(if de { "Weitersuchen" } else { "Find next" })
+                    .clicked()
+                {
+                    if let Some(m) = self.cmd_hex_last_match {
+                        self.cmd_hex_offset = (m + 1).to_string();
+                    }
+                    self.run_hex(None);
+                }
+                if ui
+                    .add_enabled(
+                        self.cmd_hex_out.is_some(),
+                        egui::Button::new(if de { "Hex kopieren" } else { "Copy hex" }),
+                    )
+                    .clicked()
+                {
+                    if let Some(t) = self.cmd_hex_out.clone() {
+                        ui.ctx().copy_text(t);
+                    }
+                }
+            });
+            if !self.cmd_hex_meta.is_empty() {
+                ui.label(RichText::new(&self.cmd_hex_meta).monospace().weak());
+            }
+            if let Some(hex) = self.cmd_hex_out.clone() {
+                egui::ScrollArea::both()
+                    .id_salt("hex_view")
+                    .max_height(480.0)
+                    .show(ui, |ui| {
+                        let mut text = hex;
+                        ui.add(
+                            egui::TextEdit::multiline(&mut text)
+                                .code_editor()
+                                .interactive(false)
+                                .desired_rows(20)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+            }
             return;
         }
         if self.cmd_edit_viewer {
