@@ -350,6 +350,10 @@ enum Verb {
         #[arg(long, default_value_t = 10.0)]
         max_file_size_mb: f64,
         #[arg(long)]
+        encoding: Option<String>,
+        #[arg(long)]
+        regex: bool,
+        #[arg(long)]
         confirm: bool,
     },
     /// Portmanteau dir_ops (list_directory, create_directory, remove_directory, directory_tree, ...)
@@ -409,6 +413,8 @@ enum Verb {
         log_levels: Vec<String>,
         #[arg(long, value_delimiter = ',')]
         exclude_log_levels: Vec<String>,
+        #[arg(long)]
+        regex: bool,
     },
     /// FAR link operations (create_link, read_link, delete_link, link_info, find_hardlinked)
     Link {
@@ -442,9 +448,18 @@ enum Verb {
         #[arg(long)]
         case_sensitive: bool,
         #[arg(long)]
+        regex: bool,
+        #[arg(long, default_value_t = 0)]
+        counter_start: u64,
+        #[arg(long)]
         apply: bool,
         #[arg(long)]
         confirm: bool,
+    },
+    /// List entries of an archive (zip native; rar/7z via 7z.exe, tar via tar.exe)
+    FsArchiveList {
+        #[arg(long)]
+        archive: PathBuf,
     },
     /// Split a file into numbered parts or combine parts back
     Split {
@@ -825,6 +840,8 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             no_create_parents,
             no_ensure_newline,
             max_file_size_mb,
+            encoding,
+            regex,
             confirm,
         } => Some(Command::FsFile {
             args: wincraft_core::fileapi::FileOpArgs {
@@ -843,6 +860,8 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                 create_parents: !no_create_parents,
                 ensure_newline: !no_ensure_newline,
                 max_file_size_mb,
+                encoding,
+                regex_edit: regex,
                 confirm,
             },
         }),
@@ -890,6 +909,7 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             end_time,
             log_levels,
             exclude_log_levels,
+            regex,
         } => Some(Command::FsSearch {
             args: wincraft_core::searchapi::SearchOpArgs {
                 operation: op,
@@ -906,6 +926,7 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                 end_time,
                 log_levels,
                 exclude_log_levels,
+                regex,
             },
         }),
         Verb::Link {
@@ -933,6 +954,8 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             rename,
             recursive,
             case_sensitive,
+            regex,
+            counter_start,
             apply,
             confirm,
         } => {
@@ -955,6 +978,8 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                     filter,
                     recursive,
                     case_sensitive,
+                    regex,
+                    counter_start,
                     dry_run: !apply,
                     confirm,
                 },
@@ -990,6 +1015,7 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                 find,
             },
         }),
+        Verb::FsArchiveList { archive } => Some(Command::FsArchiveList { archive }),
         Verb::FsArchiveExtract {
             archive,
             destination,
@@ -1488,7 +1514,7 @@ mod tests {
             .map(|a| a.len())
             .unwrap_or(0);
         assert_eq!(count, wincraft_core::tools_catalog().len());
-        assert_eq!(count, 58);
+        assert_eq!(count, 59);
     }
 
     #[test]

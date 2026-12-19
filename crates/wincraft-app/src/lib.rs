@@ -56,6 +56,25 @@ fn find_node_by_path<'a>(node: &'a TreeNode, target: &str) -> Option<&'a TreeNod
     None
 }
 
+/// Parse a human size for the splitter: plain bytes or suffixes K/M/G (e.g. 700M).
+fn parse_human_size(raw: &str) -> u64 {
+    let t = raw.trim().to_ascii_uppercase();
+    if t.is_empty() {
+        return 0;
+    }
+    let (num, mult): (&str, u64) =
+        if let Some(n) = t.strip_suffix("GB").or_else(|| t.strip_suffix('G')) {
+            (n, 1024 * 1024 * 1024)
+        } else if let Some(n) = t.strip_suffix("MB").or_else(|| t.strip_suffix('M')) {
+            (n, 1024 * 1024)
+        } else if let Some(n) = t.strip_suffix("KB").or_else(|| t.strip_suffix('K')) {
+            (n, 1024)
+        } else {
+            (t.as_str(), 1)
+        };
+    num.trim().parse::<u64>().unwrap_or(0).saturating_mul(mult)
+}
+
 fn format_bytes(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
     if mb >= 1024.0 {
@@ -68,7 +87,8 @@ fn format_bytes(bytes: u64) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Dashboard,
-    ProcsAndPorts,
+    Processes,
+    Ports,
     CpuAuditAndThermals,
     RamWeeder,
     FileOps,
@@ -84,10 +104,11 @@ enum Page {
 }
 
 impl Page {
-    pub const fn all() -> [Page; 14] {
+    pub const fn all() -> [Page; 15] {
         [
             Page::Dashboard,
-            Page::ProcsAndPorts,
+            Page::Processes,
+            Page::Ports,
             Page::CpuAuditAndThermals,
             Page::RamWeeder,
             Page::FileOps,
@@ -106,7 +127,8 @@ impl Page {
     fn label(self) -> &'static str {
         match self {
             Page::Dashboard => "Host & Disks",
-            Page::ProcsAndPorts => "Processes & Ports",
+            Page::Processes => "Processes",
+            Page::Ports => "Ports",
             Page::CpuAuditAndThermals => "CPU Audit & Thermals",
             Page::RamWeeder => "RAM Weeder",
             Page::FileOps => "High-Speed FileOps",
@@ -125,7 +147,8 @@ impl Page {
     fn label_de(self) -> &'static str {
         match self {
             Page::Dashboard => "Host & Datenträger",
-            Page::ProcsAndPorts => "Prozesse & Ports",
+            Page::Processes => "Prozesse",
+            Page::Ports => "Ports",
             Page::CpuAuditAndThermals => "CPU-Audit & Thermik",
             Page::RamWeeder => "RAM-Weeder",
             Page::FileOps => "High-Speed FileOps",
@@ -145,7 +168,8 @@ impl Page {
     fn icon(self) -> &'static str {
         match self {
             Page::Dashboard => "\u{25C9}",
-            Page::ProcsAndPorts => "\u{25A6}",
+            Page::Processes => "\u{25A6}",
+            Page::Ports => "\u{25CB}",
             Page::CpuAuditAndThermals => "\u{25B2}",
             Page::RamWeeder => "\u{2630}",
             Page::FileOps => "\u{25A3}",
@@ -248,8 +272,8 @@ pub const COVERAGE: &[(&str, &str)] = &[
     ("win_doctor", "Doctor, Tools & Brochure page; Refresh"),
     ("win_disk_list", "Dashboard disks cards"),
     ("win_env_audit", "Dashboard KPI ribbon"),
-    ("win_proc_list", "Processes & Ports page"),
-    ("win_port_map", "Processes & Ports page"),
+    ("win_proc_list", "Processes page"),
+    ("win_port_map", "Ports page"),
     ("win_weeder_scan", "RAM Weeder page; Refresh"),
     (
         "win_weeder_reap",
@@ -410,6 +434,7 @@ pub const COVERAGE: &[(&str, &str)] = &[
         "win_accounts",
         "Ctrl+K command palette form (mutations confirm gate)",
     ),
+    ("win_fs_archive_list", "FAR Commander page Archive browser"),
 ];
 
 #[derive(Debug, Clone)]
@@ -492,6 +517,24 @@ pub struct WinCraftApp {
     cmd_edit_viewer: bool,
     cmd_edit_hex: bool,
     cmd_edit_loaded: bool,
+    cmd_edit_encoding: String,
+    cmd_edit_regex: bool,
+    cmd_edit_history: Vec<String>,
+    cmd_left_quick: String,
+    cmd_right_quick: String,
+    cmd_left_view: String,
+    cmd_right_view: String,
+    cmd_hl_glob: String,
+    cmd_hl_palette: String,
+    cmd_pins: BTreeSet<String>,
+    cmd_rename_regex: bool,
+    cmd_rename_counter: String,
+    cmd_cli: String,
+    cmd_cli_history: Vec<String>,
+    cmd_cli_out: Option<String>,
+    cmd_archive_path: String,
+    cmd_archive_dest: String,
+    cmd_archive_out: Option<Value>,
     view_mode: OutputFormat,
     table_filter: String,
     sort_col: usize,
@@ -619,6 +662,29 @@ impl Default for WinCraftApp {
             cmd_edit_viewer: true,
             cmd_edit_hex: false,
             cmd_edit_loaded: false,
+            cmd_edit_encoding: "utf-8".to_string(),
+            cmd_edit_regex: false,
+            cmd_edit_history: Vec::new(),
+            cmd_left_quick: String::new(),
+            cmd_right_quick: String::new(),
+            cmd_left_view: "full".to_string(),
+            cmd_right_view: "full".to_string(),
+            cmd_hl_glob: String::new(),
+            cmd_hl_palette: "amber".to_string(),
+            cmd_pins: BTreeSet::new(),
+            cmd_rename_regex: false,
+            cmd_rename_counter: String::new(),
+            cmd_cli: String::new(),
+            cmd_cli_history: std::fs::read_to_string(
+                default_state_dir().join("cmd_history.json"),
+            )
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+            .unwrap_or_default(),
+            cmd_cli_out: None,
+            cmd_archive_path: String::new(),
+            cmd_archive_dest: String::new(),
+            cmd_archive_out: None,
             view_mode: OutputFormat::Cards,
             table_filter: String::new(),
             sort_col: 0,
@@ -887,10 +953,16 @@ impl WinCraftApp {
                 Ok(json!({ "page": 1 }))
             }
             "view_page_2" => {
-                self.goto_page(Page::ProcsAndPorts);
+                self.goto_page(Page::Processes);
                 self.page_num = 1;
                 self.sort_col = 0;
                 Ok(json!({ "page": 2 }))
+            }
+            "view_page_ports" => {
+                self.goto_page(Page::Ports);
+                self.page_num = 1;
+                self.sort_col = 0;
+                Ok(json!({ "page": "ports" }))
             }
             "view_page_3" => {
                 self.goto_page(Page::CpuAuditAndThermals);
@@ -976,7 +1048,7 @@ impl WinCraftApp {
                     Some(self.proc_filter.trim().to_string())
                 };
                 self.procs_json = self.exec(&Command::ProcList { filter, limit: 250 }).ok();
-                self.goto_page(Page::ProcsAndPorts);
+                self.goto_page(Page::Processes);
                 Ok(json!({ "scan": "procs" }))
             }
             "cmd_scan_ports" => {
@@ -987,7 +1059,7 @@ impl WinCraftApp {
                         listening_only: true,
                     })
                     .ok();
-                self.goto_page(Page::ProcsAndPorts);
+                self.goto_page(Page::Ports);
                 Ok(json!({ "scan": "ports" }))
             }
             "cmd_scan_weeder" => {
@@ -1064,13 +1136,8 @@ impl WinCraftApp {
                     .and_then(|st| st.get("disks"))
                     .cloned(),
             ),
-            Page::ProcsAndPorts => (
-                "ports",
-                self.ports_json
-                    .as_ref()
-                    .or(self.procs_json.as_ref())
-                    .cloned(),
-            ),
+            Page::Processes => ("processes", self.procs_json.as_ref().cloned()),
+            Page::Ports => ("ports", self.ports_json.as_ref().cloned()),
             Page::CpuAuditAndThermals => ("cpu_audit", self.cpu_audit_json.as_ref().cloned()),
             Page::RamWeeder => ("weeder", self.weeder_json.as_ref().cloned()),
             Page::FileOps => ("fileops", self.fileops_json.as_ref().cloned()),
@@ -2669,6 +2736,21 @@ impl WinCraftApp {
             (self.cmd_right_sort.clone(), self.cmd_right_sort_asc)
         };
         Self::sort_entries(&mut entries, &sort_key, sort_asc);
+        let quick = if left {
+            self.cmd_left_quick.trim().to_lowercase()
+        } else {
+            self.cmd_right_quick.trim().to_lowercase()
+        };
+        if !quick.is_empty() {
+            entries.retain(|e| e.name.to_lowercase().contains(&quick));
+        }
+        let view = if left {
+            self.cmd_left_view.clone()
+        } else {
+            self.cmd_right_view.clone()
+        };
+        let hl_glob = self.cmd_hl_glob.clone();
+        let hl_pal = self.cmd_hl_palette.clone();
         let sel = if left {
             self.cmd_left_sel.clone()
         } else {
@@ -2690,26 +2772,48 @@ impl WinCraftApp {
                 for e in &entries {
                     let is_sel = sel.as_deref() == Some(e.path.as_str());
                     let marked = marks.contains(&e.path);
-                    let mut row = format!(
-                        "{} {} {} \u{00B7} {} \u{00B7} {}",
-                        if marked { "[*]" } else { "[ ]" },
-                        if e.is_dir {
-                            format!("[DIR] {}", e.name)
-                        } else {
-                            format!("[FILE] {}", e.name)
-                        },
-                        format_bytes(e.size_bytes),
-                        e.modified_epoch,
-                        e.nlink
-                    );
-                    if e.nlink > 1 {
-                        row.push_str(&format!(" \u{00B7} L{}", e.nlink));
-                    }
-                    if let Some(t) = &e.link_target {
-                        row.push_str(&format!(" -> {t}"));
+                    let mark = if marked { "[*]" } else { "[ ]" };
+                    let name_col = if e.is_dir {
+                        format!("[DIR] {}", e.name)
+                    } else {
+                        format!("[FILE] {}", e.name)
+                    };
+                    let mut row = if view == "compact" {
+                        format!("{mark} {name_col} {}", format_bytes(e.size_bytes))
+                    } else if view == "links" {
+                        let mut r = format!("{mark} {name_col} \u{00B7} nlink {}", e.nlink);
+                        if let Some(t) = &e.link_target {
+                            r.push_str(&format!(" -> {t}"));
+                        }
+                        r
+                    } else {
+                        let mut r = format!(
+                            "{mark} {name_col} {} \u{00B7} {} \u{00B7} {}",
+                            format_bytes(e.size_bytes),
+                            e.modified_epoch,
+                            e.nlink
+                        );
+                        if e.nlink > 1 {
+                            r.push_str(&format!(" \u{00B7} L{}", e.nlink));
+                        }
+                        if let Some(t) = &e.link_target {
+                            r.push_str(&format!(" -> {t}"));
+                        }
+                        r
+                    };
+                    if row.is_empty() {
+                        row = name_col;
                     }
                     let mut rt = RichText::new(row).monospace();
-                    if hl {
+                    if !hl_glob.is_empty() && wincraft_core::dirapi::glob_match(&hl_glob, &e.name) {
+                        let c = match hl_pal.as_str() {
+                            "green" => Color32::from_rgb(16, 185, 129),
+                            "red" => Color32::from_rgb(248, 113, 113),
+                            "blue" => Color32::from_rgb(96, 165, 250),
+                            _ => Color32::from_rgb(245, 158, 11),
+                        };
+                        rt = rt.color(c);
+                    } else if hl {
                         if e.is_symlink || e.link_target.is_some() {
                             rt = rt.color(link_color);
                         } else if e.nlink > 1 {
@@ -2788,6 +2892,57 @@ impl WinCraftApp {
                 },
             );
         });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Quick L:");
+            ui.add(egui::TextEdit::singleline(&mut self.cmd_left_quick).desired_width(90.0));
+            ui.label("R:");
+            ui.add(egui::TextEdit::singleline(&mut self.cmd_right_quick).desired_width(90.0));
+            ui.separator();
+            ui.label("View L:");
+            for v in ["full", "compact", "links"] {
+                if ui.selectable_label(self.cmd_left_view == v, v).clicked() {
+                    self.cmd_left_view = v.to_string();
+                }
+            }
+            ui.label("R:");
+            for v in ["full", "compact", "links"] {
+                if ui.selectable_label(self.cmd_right_view == v, v).clicked() {
+                    self.cmd_right_view = v.to_string();
+                }
+            }
+            ui.separator();
+            ui.label("Rule:");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.cmd_hl_glob)
+                    .desired_width(80.0)
+                    .hint_text("*.bak"),
+            );
+            for p in ["amber", "green", "red", "blue"] {
+                if ui.selectable_label(self.cmd_hl_palette == p, p).clicked() {
+                    self.cmd_hl_palette = p.to_string();
+                }
+            }
+            if ui.small_button("Pin selection").clicked() {
+                if let Some(s) = self
+                    .cmd_left_sel
+                    .clone()
+                    .or_else(|| self.cmd_right_sel.clone())
+                {
+                    self.cmd_pins.insert(s);
+                }
+            }
+            if ui.small_button("Pin marked").clicked() {
+                let marked: Vec<String> = self
+                    .cmd_left_marks
+                    .iter()
+                    .chain(self.cmd_right_marks.iter())
+                    .cloned()
+                    .collect();
+                for m in marked {
+                    self.cmd_pins.insert(m);
+                }
+            }
+        });
         ui.columns(2, |cols| {
             self.render_commander_pane(&mut cols[0], true);
             self.render_commander_pane(&mut cols[1], false);
@@ -2797,6 +2952,269 @@ impl WinCraftApp {
             ui.label(RichText::new(&self.cmd_msg).monospace().strong());
         }
         ui.separator();
+
+        egui::CollapsingHeader::new(if de {
+            "Temporäres Panel (angeheftete Dateien)"
+        } else {
+            "Temporary panel (pinned files)"
+        })
+        .default_open(false)
+        .show(ui, |ui| {
+            let pins: Vec<String> = self.cmd_pins.iter().cloned().collect();
+            if pins.is_empty() {
+                ui.label(
+                    RichText::new(if de {
+                        "Mit 'Pin selection' oder 'Pin marked' Dateien anheften."
+                    } else {
+                        "Pin files with 'Pin selection' or 'Pin marked'."
+                    })
+                    .weak(),
+                );
+            }
+            let mut unpin: Option<String> = None;
+            let mut copy_req: Option<(String, String, bool)> = None;
+            for p in &pins {
+                ui.horizontal(|ui| {
+                    ui.monospace(p);
+                    if ui
+                        .small_button(if de {
+                            "Kopieren -> rechts"
+                        } else {
+                            "Copy to right"
+                        })
+                        .clicked()
+                    {
+                        copy_req = Some((p.clone(), self.cmd_right.clone(), true));
+                    }
+                    if ui
+                        .small_button(if de {
+                            "Kopieren -> links"
+                        } else {
+                            "Copy to left"
+                        })
+                        .clicked()
+                    {
+                        copy_req = Some((p.clone(), self.cmd_left.clone(), false));
+                    }
+                    if ui
+                        .small_button(if de { "Lösen" } else { "Unpin" })
+                        .clicked()
+                    {
+                        unpin = Some(p.clone());
+                    }
+                });
+            }
+            if let Some(p) = unpin {
+                self.cmd_pins.remove(&p);
+            }
+            if let Some((src, dir, to_right)) = copy_req {
+                let name = Path::new(&src)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let dst = Path::new(&dir).join(name).display().to_string();
+                let armed = self.arm_confirm;
+                let cmd = Command::FsFile {
+                    args: wincraft_core::fileapi::FileOpArgs {
+                        operation: "copy_file".to_string(),
+                        path: Some(PathBuf::from(src)),
+                        destination_path: Some(PathBuf::from(dst)),
+                        overwrite: false,
+                        create_parents: true,
+                        confirm: armed,
+                        ..Default::default()
+                    },
+                };
+                self.cmd_msg = match self.exec(&cmd) {
+                    Ok(_) => {
+                        self.commander_load(to_right);
+                        "copied from temporary panel".to_string()
+                    }
+                    Err(e) => format!("copy failed: {e}"),
+                };
+            }
+        });
+
+        egui::CollapsingHeader::new(if de {
+            "Archiv-Browser"
+        } else {
+            "Archive browser"
+        })
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(if de { "Archiv:" } else { "Archive:" });
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_archive_path).desired_width(380.0));
+                if ui
+                    .button(if de { "Aus Auswahl" } else { "From selection" })
+                    .clicked()
+                {
+                    if let Some(s) = self
+                        .cmd_left_sel
+                        .clone()
+                        .or_else(|| self.cmd_right_sel.clone())
+                    {
+                        self.cmd_archive_path = s;
+                    }
+                }
+                if ui.button(if de { "Auflisten" } else { "List" }).clicked() {
+                    let cmd = Command::FsArchiveList {
+                        archive: PathBuf::from(self.cmd_archive_path.trim()),
+                    };
+                    self.cmd_archive_out = Some(match self.exec(&cmd) {
+                        Ok(v) => v,
+                        Err(e) => json!({ "error": e }),
+                    });
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(if de { "Entpacken nach:" } else { "Extract to:" });
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_archive_dest).desired_width(320.0));
+                let armed = self.arm_confirm;
+                let can = armed
+                    && !self.cmd_archive_path.trim().is_empty()
+                    && !self.cmd_archive_dest.trim().is_empty();
+                if ui
+                    .add_enabled(
+                        can,
+                        egui::Button::new(if de { "Alles entpacken" } else { "Extract all" }),
+                    )
+                    .clicked()
+                {
+                    let cmd = Command::FsArchiveExtract {
+                        archive: PathBuf::from(self.cmd_archive_path.trim()),
+                        destination: PathBuf::from(self.cmd_archive_dest.trim()),
+                        overwrite: false,
+                        confirm: armed,
+                    };
+                    self.cmd_msg = match self.exec(&cmd) {
+                        Ok(v) => format!(
+                            "extracted {} files ({} bytes)",
+                            v.get("files_extracted")
+                                .and_then(|x| x.as_u64())
+                                .unwrap_or(0),
+                            v.get("bytes_extracted")
+                                .and_then(|x| x.as_u64())
+                                .unwrap_or(0)
+                        ),
+                        Err(e) => format!("extract failed: {e}"),
+                    };
+                }
+                if !armed {
+                    ui.label(RichText::new("Confirm nicht aktiv").weak());
+                }
+            });
+            if let Some(res) = self.cmd_archive_out.clone() {
+                if let Some(err) = res.get("error").and_then(|v| v.as_str()) {
+                    ui.colored_label(Color32::from_rgb(248, 113, 113), err);
+                } else {
+                    ui.label(format!(
+                        "{} entries ({})",
+                        res.get("entry_count").and_then(|v| v.as_u64()).unwrap_or(0),
+                        res.get("tool").and_then(|v| v.as_str()).unwrap_or("?")
+                    ));
+                    egui::ScrollArea::vertical()
+                        .id_salt("archive_entries")
+                        .max_height(160.0)
+                        .show(ui, |ui| {
+                            if let Some(arr) = res.get("entries").and_then(|v| v.as_array()) {
+                                for it in arr.iter().take(400) {
+                                    let n = it.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                    match it.get("size_bytes").and_then(|v| v.as_u64()) {
+                                        Some(sz) => {
+                                            ui.monospace(format!("{n}  ({sz} bytes)"));
+                                        }
+                                        None => {
+                                            ui.monospace(n);
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                }
+            }
+        });
+
+        egui::CollapsingHeader::new(if de {
+            "Kommandozeile (Alt+F12) mit Verlauf"
+        } else {
+            "Command line dock (Alt+F12) with history"
+        })
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(">");
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_cli).desired_width(520.0));
+                let armed = self.arm_confirm;
+                if ui
+                    .add_enabled(
+                        armed,
+                        egui::Button::new(if de { "Ausführen" } else { "Run" }),
+                    )
+                    .clicked()
+                {
+                    let command = self.cmd_cli.clone();
+                    if !command.trim().is_empty() {
+                        let cmd = Command::ShellPowershell {
+                            command: command.clone(),
+                            working_directory: None,
+                            timeout_seconds: 30,
+                            max_output_size: 8000,
+                            stdin_data: None,
+                            confirm: armed,
+                        };
+                        match self.exec(&cmd) {
+                            Ok(v) => {
+                                self.cmd_cli_out = Some(format!(
+                                    "exit {} - {} ms\n{}",
+                                    v.get("exit_code").and_then(|x| x.as_i64()).unwrap_or(-1),
+                                    v.get("execution_time_ms")
+                                        .and_then(|x| x.as_u64())
+                                        .unwrap_or(0),
+                                    v.get("stdout").and_then(|x| x.as_str()).unwrap_or("")
+                                ));
+                            }
+                            Err(e) => self.cmd_cli_out = Some(format!("error: {e}")),
+                        }
+                        self.cmd_cli_history.push(command);
+                        if self.cmd_cli_history.len() > 50 {
+                            self.cmd_cli_history.remove(0);
+                        }
+                        let path = default_state_dir().join("cmd_history.json");
+                        let _ = std::fs::create_dir_all(default_state_dir());
+                        let _ = std::fs::write(
+                            &path,
+                            serde_json::to_string(&self.cmd_cli_history).unwrap_or_default(),
+                        );
+                    }
+                }
+                if !armed {
+                    ui.label(RichText::new("Confirm nicht aktiv").weak());
+                }
+            });
+            if !self.cmd_cli_history.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    let recent: Vec<String> =
+                        self.cmd_cli_history.iter().rev().take(8).cloned().collect();
+                    for h in recent {
+                        let label: String = h.chars().take(22).collect();
+                        if ui.small_button(label).clicked() {
+                            self.cmd_cli = h;
+                        }
+                    }
+                });
+            }
+            if let Some(out) = self.cmd_cli_out.clone() {
+                let mut t = out;
+                ui.add(
+                    egui::TextEdit::multiline(&mut t)
+                        .code_editor()
+                        .interactive(false)
+                        .desired_rows(5)
+                        .desired_width(f32::INFINITY),
+                );
+            }
+        });
 
         egui::CollapsingHeader::new(if de {
             "Link-Dialog (Alt+F6): Hardlink / Symlink / Junction"
@@ -3129,6 +3547,11 @@ impl WinCraftApp {
                 {
                     self.cmd_rename_dir = self.cmd_left.clone();
                 }
+                ui.checkbox(&mut self.cmd_rename_regex, "regex");
+                ui.label("counter:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cmd_rename_counter).desired_width(50.0),
+                );
             });
             ui.horizontal(|ui| {
                 ui.label(if de { "Suchen:" } else { "Find:" });
@@ -3180,6 +3603,12 @@ impl WinCraftApp {
                             },
                             recursive: false,
                             case_sensitive: false,
+                            regex: self.cmd_rename_regex,
+                            counter_start: self
+                                .cmd_rename_counter
+                                .trim()
+                                .parse::<u64>()
+                                .unwrap_or(0),
                             dry_run: !apply,
                             confirm: armed,
                         },
@@ -3304,7 +3733,7 @@ impl WinCraftApp {
                 }
                 if split || combine {
                     let dest = self.cmd_split_dest.trim().to_string();
-                    let part_size = self.cmd_split_part.trim().parse::<u64>().unwrap_or(0);
+                    let part_size = parse_human_size(&self.cmd_split_part);
                     let cmd = Command::FsSplit {
                         args: wincraft_core::farops::SplitArgs {
                             operation: if split {
@@ -3333,9 +3762,12 @@ impl WinCraftApp {
                                 )
                             } else {
                                 format!(
-                                    "combined {} parts -> {} bytes",
+                                    "combined {} parts -> {} bytes (checksum verified: {})",
                                     v.get("parts_used").and_then(|x| x.as_u64()).unwrap_or(0),
-                                    v.get("total_bytes").and_then(|x| x.as_u64()).unwrap_or(0)
+                                    v.get("total_bytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                                    v.get("parts_verified")
+                                        .and_then(|x| x.as_u64())
+                                        .unwrap_or(0)
                                 )
                             }
                         }
@@ -3735,6 +4167,7 @@ impl WinCraftApp {
                     args: wincraft_core::fileapi::FileOpArgs {
                         operation: "read_file".to_string(),
                         path: Some(PathBuf::from(path)),
+                        encoding: Some(self.cmd_edit_encoding.clone()),
                         ..Default::default()
                     },
                 };
@@ -3790,6 +4223,16 @@ impl WinCraftApp {
                 if ui.selectable_label(mode == 1, "Editor").clicked() {
                     self.cmd_edit_viewer = false;
                     self.cmd_edit_hex = false;
+                }
+                ui.separator();
+                ui.label(if de { "Kodierung:" } else { "Encoding:" });
+                for enc in ["utf-8", "cp1252", "latin-1", "utf-16le", "utf-16be"] {
+                    if ui
+                        .selectable_label(self.cmd_edit_encoding == enc, enc)
+                        .clicked()
+                    {
+                        self.cmd_edit_encoding = enc.to_string();
+                    }
                 }
             }
         });
@@ -3927,6 +4370,7 @@ impl WinCraftApp {
                 ui.add(egui::TextEdit::singleline(&mut self.cmd_edit_find).desired_width(180.0));
                 ui.label(if de { "Ersetzen:" } else { "Replace:" });
                 ui.add(egui::TextEdit::singleline(&mut self.cmd_edit_replace).desired_width(180.0));
+                ui.checkbox(&mut self.cmd_edit_regex, "regex");
                 if ui
                     .add_enabled(
                         !self.cmd_edit_find.is_empty(),
@@ -3936,11 +4380,30 @@ impl WinCraftApp {
                 {
                     let find = self.cmd_edit_find.clone();
                     let repl = self.cmd_edit_replace.clone();
-                    let count = self.cmd_edit_content.matches(&find).count();
-                    self.cmd_edit_content = self.cmd_edit_content.replace(&find, &repl);
-                    self.cmd_edit_msg = format!(
-                        "replaced {count} occurrence(s) in the buffer - press Save to persist"
-                    );
+                    self.cmd_edit_history.push(self.cmd_edit_content.clone());
+                    if self.cmd_edit_history.len() > 20 {
+                        self.cmd_edit_history.remove(0);
+                    }
+                    if self.cmd_edit_regex {
+                        let pattern = format!("(?m){find}");
+                        match regex::Regex::new(&pattern) {
+                            Ok(re) => {
+                                let count = re.find_iter(&self.cmd_edit_content).count();
+                                self.cmd_edit_content =
+                                    re.replace_all(&self.cmd_edit_content, repl.as_str()).to_string();
+                                self.cmd_edit_msg = format!(
+                                    "regex replaced {count} occurrence(s) in the buffer - press Save to persist"
+                                );
+                            }
+                            Err(e) => self.cmd_edit_msg = format!("invalid regex: {e}"),
+                        }
+                    } else {
+                        let count = self.cmd_edit_content.matches(&find).count();
+                        self.cmd_edit_content = self.cmd_edit_content.replace(&find, &repl);
+                        self.cmd_edit_msg = format!(
+                            "replaced {count} occurrence(s) in the buffer - press Save to persist"
+                        );
+                    }
                 }
             });
             ui.horizontal(|ui| {
@@ -3961,6 +4424,22 @@ impl WinCraftApp {
                         }),
                     )
                     .clicked();
+                if ui
+                    .add_enabled(
+                        !self.cmd_edit_history.is_empty(),
+                        egui::Button::new(if de {
+                            "Puffer rückgängig"
+                        } else {
+                            "Undo edit"
+                        }),
+                    )
+                    .clicked()
+                {
+                    if let Some(prev) = self.cmd_edit_history.pop() {
+                        self.cmd_edit_content = prev;
+                        self.cmd_edit_msg = "buffer restored from edit history".to_string();
+                    }
+                }
                 if !armed {
                     ui.label(
                         RichText::new(if de {
@@ -3972,11 +4451,16 @@ impl WinCraftApp {
                     );
                 }
                 if save {
+                    self.cmd_edit_history.push(self.cmd_edit_content.clone());
+                    if self.cmd_edit_history.len() > 20 {
+                        self.cmd_edit_history.remove(0);
+                    }
                     let cmd = Command::FsFile {
                         args: wincraft_core::fileapi::FileOpArgs {
                             operation: "write_file".to_string(),
                             path: Some(PathBuf::from(self.cmd_edit_path.trim())),
                             content: Some(self.cmd_edit_content.clone()),
+                            encoding: Some(self.cmd_edit_encoding.clone()),
                             confirm: armed,
                             create_parents: true,
                             ..Default::default()
@@ -4367,8 +4851,8 @@ impl WinCraftApp {
                     }
                 }
             }
-            Page::ProcsAndPorts => {
-                ui.heading("Processes & Fleet Port Map (WEBAPP_PORTS.md Correlated)");
+            Page::Processes => {
+                ui.heading("Processes");
                 ui.horizontal(|ui| {
                     ui.label("Process query:");
                     ui.text_edit_singleline(&mut self.proc_filter);
@@ -4381,7 +4865,16 @@ impl WinCraftApp {
                         self.procs_json =
                             self.exec(&Command::ProcList { filter, limit: 250 }).ok();
                     }
+                });
+                if let Some(procs) = self.procs_json.clone() {
                     ui.separator();
+                    ui.label(RichText::new("Running Processes:").strong());
+                    self.render_dataset_controls_and_body(ui, "processes", &procs);
+                }
+            }
+            Page::Ports => {
+                ui.heading("Ports (Fleet Port Map, WEBAPP_PORTS.md correlated)");
+                ui.horizontal(|ui| {
                     ui.label("Port:");
                     ui.text_edit_singleline(&mut self.port_filter);
                     if ui.button("🔌 Scan Listening Ports").clicked() {
@@ -4398,11 +4891,6 @@ impl WinCraftApp {
                     ui.separator();
                     ui.label(RichText::new("Listening TCP/UDP Ports:").strong());
                     self.render_dataset_controls_and_body(ui, "ports", &ports);
-                }
-                if let Some(procs) = self.procs_json.clone() {
-                    ui.separator();
-                    ui.label(RichText::new("Running Processes:").strong());
-                    self.render_dataset_controls_and_body(ui, "processes", &procs);
                 }
             }
             Page::CpuAuditAndThermals => {
@@ -5201,7 +5689,9 @@ mod tests {
         assert!(ids.contains(&"help_palette"));
         assert!(ids.contains(&"help_shortcuts"));
         assert!(ids.contains(&"help_about"));
-        assert_eq!(Page::all().len(), 14);
+        assert_eq!(Page::all().len(), 15);
+        assert!(Page::all().contains(&Page::Processes));
+        assert!(Page::all().contains(&Page::Ports));
         assert!(Page::all().contains(&Page::Settings));
         assert!(Page::all().contains(&Page::ShellConsole));
         assert!(Page::all().contains(&Page::Commander));
