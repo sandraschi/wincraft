@@ -82,6 +82,24 @@ fn lock_for(path: &Path) -> Arc<Mutex<()>> {
     Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
 }
 
+/// Paths currently held in the in-process lock map (filesystem-mcp `get_lock_status`).
+/// Entries whose `Arc` is only owned by the map (`strong_count == 1`) are pruned.
+pub fn lock_status() -> Value {
+    let map = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = match map.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    guard.retain(|_, lock| Arc::strong_count(lock) > 1);
+    let mut paths: Vec<String> = guard.keys().cloned().collect();
+    paths.sort();
+    json!({
+        "count": paths.len(),
+        "paths": paths,
+        "note": "In-process write locks only. Idle entries are pruned when no operation holds them.",
+    })
+}
+
 fn cp1252_char(b: u8) -> char {
     match b {
         0x80 => '\u{20AC}',
@@ -785,8 +803,9 @@ pub fn run(op: &str, args: &FileOpArgs) -> Result<Value, String> {
         ),
         "touch_file" | "touch" => touch_file(require_path(&args.path, op)?, args.create_parents),
         "undo_edit" | "undo" => Err("undo_edit is routed through fs_undo_backup in dispatch".to_string()),
+        "lock_status" | "get_lock_status" => Ok(lock_status()),
         other => Err(format!(
-            "Unknown file operation '{other}' (read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit)"
+            "Unknown file operation '{other}' (read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit, lock_status)"
         )),
     }
 }
@@ -961,5 +980,36 @@ mod tests {
         let del = run("delete_file", &base("delete_file", &b)).unwrap_or_else(|_| json!({}));
         assert_eq!(del["file_name"], json!("b.txt"));
         assert!(!b.exists());
+    }
+
+    #[test]
+    fn lock_status_lists_held_paths_and_prunes_idle() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let file = tmp.path().join("locked.txt");
+        assert!(fs::write(&file, "x").is_ok());
+        let held = lock_for(&file);
+        let live = lock_status();
+        let key = file.display().to_string().to_lowercase();
+        let paths = live["paths"].as_array().cloned().unwrap_or_default();
+        assert!(
+            paths.iter().any(|p| p.as_str() == Some(key.as_str())),
+            "held path should appear in lock_status"
+        );
+        drop(held);
+        let idle = run(
+            "lock_status",
+            &FileOpArgs {
+                operation: "lock_status".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap_or_else(|_| json!({}));
+        let after = idle["paths"].as_array().cloned().unwrap_or_default();
+        assert!(
+            !after.iter().any(|p| p.as_str() == Some(key.as_str())),
+            "idle lock entries should be pruned"
+        );
     }
 }

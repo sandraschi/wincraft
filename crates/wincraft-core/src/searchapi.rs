@@ -1,13 +1,17 @@
 //! Search operations ported from `filesystem-mcp` (`search_ops`) into the
 //! WinCraft command bus: count_pattern, search_files, compare_files,
-//! extract_log_lines, find_todos, find_symbols, validate_json, analyze_project.
+//! extract_log_lines, find_todos, find_symbols, validate_json, validate_config,
+//! run_linter, analyze_project.
 
 use crate::dirapi::walk_files;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command as ProcessCommand, Stdio};
+use std::time::{Duration, Instant};
 
 /// Argument bundle for `Command::FsSearch`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -530,6 +534,201 @@ fn find_symbols(root: &Path, args: &SearchOpArgs) -> Result<Value, String> {
     }))
 }
 
+fn which_on_path(name: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    let exts: Vec<String> = if cfg!(windows) {
+        std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".EXE;.BAT;.CMD;.COM".to_string())
+            .split(';')
+            .map(|s| s.to_string())
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        if cfg!(windows) {
+            for ext in &exts {
+                let with_ext = dir.join(format!("{name}{ext}"));
+                if with_ext.is_file() {
+                    return Some(with_ext);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn run_with_timeout(
+    program: &Path,
+    args: &[&str],
+    cwd: Option<&Path>,
+    timeout_secs: u64,
+) -> Result<Value, String> {
+    let mut cmd = ProcessCommand::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start {}: {e}", program.display()))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let out_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stdout_pipe {
+            let _ = s.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stderr_pipe {
+            let _ = s.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs.clamp(1, 120));
+    let mut timed_out = false;
+    let mut exit_code: i64 = -1;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                exit_code = i64::from(status.code().unwrap_or(-1));
+                break;
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    timed_out = true;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => return Err(format!("Failed to wait for {}: {e}", program.display())),
+        }
+    }
+    let stdout = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).to_string();
+    let stderr = String::from_utf8_lossy(&err_reader.join().unwrap_or_default()).to_string();
+    Ok(json!({
+        "program": program.display().to_string(),
+        "args": args,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "stdout": stdout,
+        "stderr": stderr,
+    }))
+}
+
+fn validate_config(path: &Path) -> Result<Value, String> {
+    if !path.is_file() {
+        return Err(format!("Not a file: {}", path.display()));
+    }
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let text = read_lossy(path)?;
+    match ext.as_str() {
+        "json" => {
+            let inner = validate_json(path)?;
+            Ok(json!({
+                "path": path.display().to_string(),
+                "format": "json",
+                "valid": inner.get("valid").cloned().unwrap_or(json!(false)),
+                "error": inner.get("error").cloned().unwrap_or(Value::Null),
+                "kind": inner.get("kind").cloned().unwrap_or(Value::Null),
+            }))
+        }
+        "toml" => match toml::from_str::<toml::Table>(&text) {
+            Ok(_) => Ok(json!({
+                "path": path.display().to_string(),
+                "format": "toml",
+                "valid": true,
+                "error": Value::Null,
+            })),
+            Err(e) => Ok(json!({
+                "path": path.display().to_string(),
+                "format": "toml",
+                "valid": false,
+                "error": e.to_string(),
+            })),
+        },
+        "yaml" | "yml" => Ok(json!({
+            "path": path.display().to_string(),
+            "format": ext,
+            "valid": false,
+            "error": "YAML validation is not implemented; convert the file to JSON or TOML",
+            "unsupported": true,
+        })),
+        other => Err(format!(
+            "validate_config supports .json and .toml (got .{other}); YAML is reported as unsupported"
+        )),
+    }
+}
+
+fn run_linter(path: &Path) -> Result<Value, String> {
+    if !path.exists() {
+        return Err(format!("Path does not exist: {}", path.display()));
+    }
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let path_s = path.display().to_string();
+    match ext.as_str() {
+        "py" => {
+            if let Some(ruff) = which_on_path("ruff") {
+                let mut result = run_with_timeout(&ruff, &["check", &path_s], None, 30)?;
+                result["linter"] = json!("ruff");
+                result["path"] = json!(path_s);
+                Ok(result)
+            } else if let Some(python) = which_on_path("python").or_else(|| which_on_path("py")) {
+                let mut result =
+                    run_with_timeout(&python, &["-m", "py_compile", &path_s], None, 30)?;
+                result["linter"] = json!("py_compile");
+                result["path"] = json!(path_s);
+                result["note"] = json!("ruff was not on PATH; py_compile may write __pycache__");
+                Ok(result)
+            } else {
+                Err("Neither ruff nor python is on PATH".to_string())
+            }
+        }
+        "rs" => Ok(json!({
+            "path": path_s,
+            "linter": "skipped",
+            "skipped": true,
+            "reason": "cargo check writes target/; WinCraft run_linter stays read-only for Rust",
+        })),
+        "ts" | "js" | "tsx" | "jsx" => {
+            if let Some(biome) = which_on_path("biome") {
+                let mut result = run_with_timeout(&biome, &["check", &path_s], None, 30)?;
+                result["linter"] = json!("biome");
+                result["path"] = json!(path_s);
+                Ok(result)
+            } else {
+                Ok(json!({
+                    "path": path_s,
+                    "linter": "skipped",
+                    "skipped": true,
+                    "reason": "biome is not on PATH",
+                }))
+            }
+        }
+        other => Err(format!(
+            "run_linter supports .py, .rs, .ts, .js, .tsx, .jsx (got .{other})"
+        )),
+    }
+}
+
 fn validate_json(path: &Path) -> Result<Value, String> {
     if !path.is_file() {
         return Err(format!("Not a file: {}", path.display()));
@@ -661,9 +860,11 @@ pub fn run(op: &str, args: &SearchOpArgs) -> Result<Value, String> {
         "find_todos" => find_todos(path, args),
         "find_symbols" => find_symbols(path, args),
         "validate_json" => validate_json(path),
+        "validate_config" => validate_config(path),
+        "run_linter" => run_linter(path),
         "analyze_project" => analyze_project(path, args.max_results),
         other => Err(format!(
-            "Unknown search operation '{other}' (count_pattern, search_files, compare_files, extract_log_lines, find_todos, find_symbols, validate_json, analyze_project)"
+            "Unknown search operation '{other}' (count_pattern, grep_regex, search_files, compare_files, extract_log_lines, find_todos, find_symbols, validate_json, validate_config, run_linter, analyze_project)"
         )),
     }
 }
@@ -709,6 +910,16 @@ mod tests {
         assert!(fs::write(&j, "{bad").is_ok());
         let bad = validate_json(&j).unwrap_or_else(|_| json!({}));
         assert_eq!(bad["valid"], json!(false));
+
+        let toml_ok = tmp.path().join("ok.toml");
+        assert!(fs::write(&toml_ok, "name = \"wincraft\"\n").is_ok());
+        let cfg = validate_config(&toml_ok).unwrap_or_else(|_| json!({}));
+        assert_eq!(cfg["valid"], json!(true));
+        assert_eq!(cfg["format"], json!("toml"));
+        let yaml = tmp.path().join("x.yaml");
+        assert!(fs::write(&yaml, "a: 1\n").is_ok());
+        let y = validate_config(&yaml).unwrap_or_else(|_| json!({}));
+        assert_eq!(y["unsupported"], json!(true));
     }
 
     #[test]
