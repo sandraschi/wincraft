@@ -272,6 +272,7 @@ fn fs_list_du_large_grep_dups_shapes() {
                 query: "wincraft".to_string(),
                 ext: None,
                 max_matches: 10,
+                regex: false,
             },
             &opts,
         ),

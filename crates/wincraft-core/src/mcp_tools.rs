@@ -144,6 +144,7 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                 query,
                 ext: str_arg("ext"),
                 max_matches: u64_arg("max_matches", 100) as usize,
+                regex: bool_arg("regex", false),
             })
         }
         "win_fs_backup_write" | "fs_backup_write" => {
@@ -708,7 +709,7 @@ pub fn tools_json() -> Vec<Value> {
                         "patch": { "type": "object", "description": "win_json patch: RFC 7386 merge patch object" },
                         "compact": { "type": "boolean", "description": "win_json write/patch/format: emit compact JSON instead of pretty" },
                         "encoding": { "type": "string", "description": "win_fs_file: text encoding utf-8 (default), latin-1, cp1252, utf-16le, utf-16be" },
-                        "regex": { "type": "boolean", "description": "win_fs_file edit: old_string is a regex; win_fs_multi_rename / win_fs_search: regex mode" },
+                        "regex": { "type": "boolean", "description": "win_fs_file edit: old_string is a regex; win_fs_grep / win_fs_multi_rename / win_fs_search: regex mode" },
                         "counter_start": { "type": "integer", "description": "win_fs_multi_rename: first value for {n} counter tokens (default 1)" },
                         "host": { "type": "string", "description": "sys_query test_port: host name or IP" },
                         "timeout_ms": { "type": "integer", "description": "sys_query test_port: connect timeout in milliseconds (default 2000)" },

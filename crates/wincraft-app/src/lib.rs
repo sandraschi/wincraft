@@ -675,6 +675,7 @@ pub struct WinCraftApp {
     min_cpu_pct: f64,
     target_path: String,
     grep_query: String,
+    grep_regex: bool,
     lock_path: String,
     svc_filter: String,
     reg_key: String,
@@ -839,6 +840,7 @@ impl Default for WinCraftApp {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
             grep_query: "WinCraft".to_string(),
+            grep_regex: false,
             lock_path: std::env::current_dir()
                 .map(|p| p.join("Cargo.toml").display().to_string())
                 .unwrap_or_default(),
@@ -5312,14 +5314,17 @@ impl WinCraftApp {
                     }
                     ui.label("Grep:");
                     ui.text_edit_singleline(&mut self.grep_query);
+                    ui.checkbox(&mut self.grep_regex, "Regex");
                     if ui.button("🔍 Search Text").clicked() {
                         let q = self.grep_query.clone();
+                        let regex = self.grep_regex;
                         self.fileops_json = self
                             .exec(&Command::FsGrep {
                                 path: p,
                                 query: q,
                                 ext: None,
                                 max_matches: 200,
+                                regex,
                             })
                             .ok();
                     }

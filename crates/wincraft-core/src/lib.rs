@@ -178,6 +178,8 @@ pub enum Command {
         query: String,
         ext: Option<String>,
         max_matches: usize,
+        #[serde(default)]
+        regex: bool,
     },
     FsBackupWrite {
         path: PathBuf,
@@ -455,7 +457,7 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "fileops",
             read_only: true,
             confirm_gated: false,
-            description: "Search text files for a substring/pattern while skipping binary files and build directories.",
+            description: "Search text files for a substring (or regex when regex=true) while skipping binary files and build directories.",
         },
         ToolSpec {
             name: "win_fs_backup_write",
@@ -616,7 +618,7 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "files",
             read_only: false,
             confirm_gated: true,
-            description: "Portmanteau file_ops: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit. Atomic LF-normalised writes with .bak; mutating operations require confirm=true.",
+            description: "Portmanteau file_ops: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit, lock_status. Atomic LF-normalised writes with .bak; mutating operations require confirm=true.",
         },
         ToolSpec {
             name: "win_fs_dir",
@@ -630,7 +632,7 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "files",
             read_only: true,
             confirm_gated: false,
-            description: "Portmanteau search_ops: count_pattern, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, analyze_project.",
+            description: "Portmanteau search_ops: count_pattern, grep_regex, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, validate_config, run_linter, analyze_project.",
         },
         ToolSpec {
             name: "win_fs_link",
@@ -864,9 +866,10 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             query,
             ext,
             max_matches,
+            regex,
         } => {
             let p = opts.check_path_allowed(path)?;
-            fileops::fs_grep(&p, query, ext.as_deref(), *max_matches)
+            fileops::fs_grep_ex(&p, query, ext.as_deref(), *max_matches, *regex)
                 .map_err(|e| WinError::new("GREP_ERROR", e))
         }
         Command::FsBackupWrite {

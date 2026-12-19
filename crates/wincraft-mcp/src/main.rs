@@ -157,6 +157,8 @@ enum Verb {
         ext: Option<String>,
         #[arg(long, default_value_t = 100)]
         max_matches: usize,
+        #[arg(long)]
+        regex: bool,
     },
     /// Write file with mandatory timestamped .bak backup
     FsBackupWrite {
@@ -683,11 +685,13 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             query,
             ext,
             max_matches,
+            regex,
         } => Some(Command::FsGrep {
             path,
             query,
             ext,
             max_matches,
+            regex,
         }),
         Verb::FsBackupWrite {
             path,

@@ -413,6 +413,16 @@ pub fn fs_grep(
     extension_filter: Option<&str>,
     max_matches: usize,
 ) -> Result<serde_json::Value, String> {
+    fs_grep_ex(target, query, extension_filter, max_matches, false)
+}
+
+pub fn fs_grep_ex(
+    target: &Path,
+    query: &str,
+    extension_filter: Option<&str>,
+    max_matches: usize,
+    regex: bool,
+) -> Result<serde_json::Value, String> {
     if !target.exists() {
         return Err(format!("Path does not exist: {}", target.display()));
     }
@@ -420,6 +430,12 @@ pub fn fs_grep(
         return Err("Search query must not be empty".to_string());
     }
     let needle = query.to_lowercase();
+    let compiled = if regex {
+        let pat = format!("(?i){query}");
+        Some(regex::Regex::new(&pat).map_err(|e| format!("Invalid regex '{query}': {e}"))?)
+    } else {
+        None
+    };
     let ext_norm = extension_filter.map(|e| e.trim_start_matches('.').to_lowercase());
     let cap = max_matches.clamp(1, 500);
 
@@ -484,7 +500,12 @@ pub fn fs_grep(
             let Ok(line) = line_res else {
                 break;
             };
-            if line.to_lowercase().contains(&needle) {
+            let hit = if let Some(re) = &compiled {
+                re.is_match(&line)
+            } else {
+                line.to_lowercase().contains(&needle)
+            };
+            if hit {
                 let preview: String = line.trim().chars().take(240).collect();
                 matches.push(serde_json::json!({
                     "file": p.display().to_string(),
@@ -501,6 +522,7 @@ pub fn fs_grep(
     Ok(serde_json::json!({
         "target": target.display().to_string(),
         "query": query,
+        "regex": regex,
         "match_count": matches.len(),
         "matches": matches,
     }))
@@ -1454,6 +1476,22 @@ mod tests {
         // Gates.
         assert!(fs_archive_extract(&zip, &out, false, false, false).is_err());
         assert!(fs_archive_extract(&zip, &out, false, true, true).is_err());
+    }
+
+    #[test]
+    fn grep_regex_matches_pattern() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let file = tmp.path().join("sample.txt");
+        if fs::write(&file, "alpha\nbeta-42\n").is_err() {
+            return;
+        }
+        let hit = fs_grep_ex(tmp.path(), r"beta-\d+", None, 10, true)
+            .unwrap_or_else(|_| serde_json::json!({}));
+        assert_eq!(hit["match_count"], serde_json::json!(1));
+        assert_eq!(hit["regex"], serde_json::json!(true));
+        assert!(fs_grep_ex(tmp.path(), r"[", None, 10, true).is_err());
     }
 
     #[test]
