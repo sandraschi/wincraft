@@ -16,3 +16,7 @@ exports/
 # editor and agent backup files
 *.bak-*
 *.bak_*
+
+# session handovers stay local
+HANDOVER.md
+HANDOVER_*.md
