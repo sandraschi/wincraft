@@ -56,6 +56,115 @@ fn find_node_by_path<'a>(node: &'a TreeNode, target: &str) -> Option<&'a TreeNod
     None
 }
 
+/// Highlight-rule palette names to colours.
+fn palette_color(name: &str) -> Color32 {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "green" => Color32::from_rgb(16, 185, 129),
+        "red" => Color32::from_rgb(248, 113, 113),
+        "blue" => Color32::from_rgb(96, 165, 250),
+        "violet" => Color32::from_rgb(196, 181, 253),
+        "cyan" => Color32::from_rgb(103, 232, 249),
+        _ => Color32::from_rgb(245, 158, 11),
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
+struct CommanderState {
+    left_quick: String,
+    right_quick: String,
+    left_view: String,
+    right_view: String,
+    hl_rules: String,
+    pins: Vec<String>,
+}
+
+fn commander_state_path() -> PathBuf {
+    default_state_dir().join("commander.json")
+}
+
+/// Simple syntax colouring for the viewer: comments, strings, numbers, keywords.
+fn syntax_job(line: &str, dark: bool) -> egui::text::LayoutJob {
+    use egui::text::{LayoutJob, TextFormat};
+    use egui::FontId;
+    let text_col = if dark {
+        Color32::from_rgb(226, 232, 240)
+    } else {
+        Color32::from_rgb(15, 23, 42)
+    };
+    let comment_col = Color32::from_rgb(100, 160, 110);
+    let string_col = Color32::from_rgb(230, 160, 80);
+    let keyword_col = Color32::from_rgb(120, 170, 255);
+    let number_col = Color32::from_rgb(90, 200, 220);
+    let mut job = LayoutJob::default();
+    let fmt = |c: Color32| TextFormat {
+        font_id: FontId::monospace(12.0),
+        color: c,
+        ..Default::default()
+    };
+    const KEYWORDS: [&str; 16] = [
+        "fn", "pub", "struct", "enum", "impl", "let", "mut", "use", "mod", "def", "class", "if",
+        "else", "for", "while", "return",
+    ];
+    // Split code and trailing comment (// or # at line start / after space).
+    let (code, comment) = if let Some(pos) = line.find("//") {
+        (&line[..pos], Some(&line[pos..]))
+    } else if line.trim_start().starts_with('#') {
+        ("", Some(line))
+    } else {
+        (line, None)
+    };
+    let bytes: Vec<char> = code.chars().collect();
+    let mut i = 0usize;
+    let mut word = String::new();
+    let flush_word = |job: &mut LayoutJob, word: &mut String| {
+        if word.is_empty() {
+            return;
+        }
+        let c = if KEYWORDS.contains(&word.as_str()) {
+            keyword_col
+        } else {
+            text_col
+        };
+        job.append(word, 0.0, fmt(c));
+        word.clear();
+    };
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == '"' || c == '\'' {
+            flush_word(&mut job, &mut word);
+            let quote = c;
+            let mut s = String::new();
+            s.push(c);
+            i += 1;
+            while i < bytes.len() {
+                s.push(bytes[i]);
+                if bytes[i] == quote && bytes[i - 1] != '\\' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            job.append(&s, 0.0, fmt(string_col));
+        } else if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+            i += 1;
+        } else {
+            flush_word(&mut job, &mut word);
+            if c.is_ascii_digit() {
+                job.append(&c.to_string(), 0.0, fmt(number_col));
+            } else {
+                job.append(&c.to_string(), 0.0, fmt(text_col));
+            }
+            i += 1;
+        }
+    }
+    flush_word(&mut job, &mut word);
+    if let Some(comment) = comment {
+        job.append(comment, 0.0, fmt(comment_col));
+    }
+    job
+}
+
 /// Parse a human size for the splitter: plain bytes or suffixes K/M/G (e.g. 700M).
 fn parse_human_size(raw: &str) -> u64 {
     let t = raw.trim().to_ascii_uppercase();
@@ -524,8 +633,10 @@ pub struct WinCraftApp {
     cmd_right_quick: String,
     cmd_left_view: String,
     cmd_right_view: String,
-    cmd_hl_glob: String,
-    cmd_hl_palette: String,
+    cmd_hl_rules: String,
+    cmd_archive_entries: String,
+    cmd_state_saved: String,
+    cmd_queue: Vec<(String, String, String)>,
     cmd_pins: BTreeSet<String>,
     cmd_rename_regex: bool,
     cmd_rename_counter: String,
@@ -580,6 +691,10 @@ impl Default for WinCraftApp {
     fn default() -> Self {
         let start_dir = std::env::current_dir()
             .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let cs: CommanderState = std::fs::read_to_string(commander_state_path())
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         let opts = ExecOptions::default();
         let status_json = dispatch(&Command::Status, &opts).ok();
@@ -665,13 +780,15 @@ impl Default for WinCraftApp {
             cmd_edit_encoding: "utf-8".to_string(),
             cmd_edit_regex: false,
             cmd_edit_history: Vec::new(),
-            cmd_left_quick: String::new(),
-            cmd_right_quick: String::new(),
-            cmd_left_view: "full".to_string(),
-            cmd_right_view: "full".to_string(),
-            cmd_hl_glob: String::new(),
-            cmd_hl_palette: "amber".to_string(),
-            cmd_pins: BTreeSet::new(),
+            cmd_left_quick: cs.left_quick.clone(),
+            cmd_right_quick: cs.right_quick.clone(),
+            cmd_left_view: if cs.left_view.is_empty() { "full".to_string() } else { cs.left_view.clone() },
+            cmd_right_view: if cs.right_view.is_empty() { "full".to_string() } else { cs.right_view.clone() },
+            cmd_hl_rules: cs.hl_rules.clone(),
+            cmd_archive_entries: String::new(),
+            cmd_state_saved: String::new(),
+            cmd_queue: Vec::new(),
+            cmd_pins: cs.pins.iter().cloned().collect(),
             cmd_rename_regex: false,
             cmd_rename_counter: String::new(),
             cmd_cli: String::new(),
@@ -2457,6 +2574,98 @@ impl WinCraftApp {
         }
     }
 
+    /// Quick-filter jump: enter the first matching directory or select the first file.
+    fn cmd_jump(&mut self, left: bool) {
+        let quick = if left {
+            self.cmd_left_quick.trim().to_lowercase()
+        } else {
+            self.cmd_right_quick.trim().to_lowercase()
+        };
+        let entries = if left {
+            self.cmd_left_entries.clone()
+        } else {
+            self.cmd_right_entries.clone()
+        };
+        let first = entries
+            .iter()
+            .find(|e| quick.is_empty() || e.name.to_lowercase().contains(&quick))
+            .cloned();
+        if let Some(e) = first {
+            if e.is_dir {
+                if left {
+                    self.cmd_left = e.path;
+                } else {
+                    self.cmd_right = e.path;
+                }
+                self.commander_load(left);
+            } else if left {
+                self.cmd_left_sel = Some(e.path);
+            } else {
+                self.cmd_right_sel = Some(e.path);
+            }
+        }
+    }
+
+    /// Enqueue copy jobs derived from the last folder comparison.
+    fn queue_from_compare(&mut self, to_right: bool) {
+        let Some(res) = self.cmd_cmp_result.clone() else {
+            return;
+        };
+        let lroot = res
+            .get("left")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let rroot = res
+            .get("right")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut jobs: Vec<(String, String, String)> = Vec::new();
+        for key in ["only_in_left", "only_in_right", "different"] {
+            if let Some(arr) = res.get(key).and_then(|v| v.as_array()) {
+                for item in arr {
+                    let rel = item.as_str().map(str::to_string).or_else(|| {
+                        item.get("path")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                    });
+                    if let Some(rel) = rel {
+                        let (src_root, dst_root) = if to_right {
+                            (&lroot, &rroot)
+                        } else {
+                            (&rroot, &lroot)
+                        };
+                        jobs.push((
+                            Path::new(src_root).join(&rel).display().to_string(),
+                            Path::new(dst_root).join(&rel).display().to_string(),
+                            format!("{rel} {}", if to_right { "-> right" } else { "-> left" }),
+                        ));
+                    }
+                }
+            }
+        }
+        self.cmd_queue.extend(jobs);
+    }
+
+    /// Persist Commander UI state (filters, presets, rules, pins) when it changes.
+    fn save_commander_state(&mut self) {
+        let st = CommanderState {
+            left_quick: self.cmd_left_quick.clone(),
+            right_quick: self.cmd_right_quick.clone(),
+            left_view: self.cmd_left_view.clone(),
+            right_view: self.cmd_right_view.clone(),
+            hl_rules: self.cmd_hl_rules.clone(),
+            pins: self.cmd_pins.iter().cloned().collect(),
+        };
+        let s = serde_json::to_string(&st).unwrap_or_default();
+        if s != self.cmd_state_saved {
+            self.cmd_state_saved = s.clone();
+            let _ = std::fs::create_dir_all(default_state_dir());
+            let _ = std::fs::write(commander_state_path(), s);
+        }
+    }
+
     fn commander_select_tab(&mut self, left: bool, idx: usize) {
         if left {
             if idx < self.cmd_left_tabs.len() {
@@ -2749,8 +2958,19 @@ impl WinCraftApp {
         } else {
             self.cmd_right_view.clone()
         };
-        let hl_glob = self.cmd_hl_glob.clone();
-        let hl_pal = self.cmd_hl_palette.clone();
+        let hl_rules: Vec<(String, String)> = self
+            .cmd_hl_rules
+            .split(';')
+            .filter_map(|part| {
+                let (g, c) = part.split_once('=')?;
+                let g = g.trim();
+                if g.is_empty() {
+                    None
+                } else {
+                    Some((g.to_string(), c.trim().to_string()))
+                }
+            })
+            .collect();
         let sel = if left {
             self.cmd_left_sel.clone()
         } else {
@@ -2805,13 +3025,11 @@ impl WinCraftApp {
                         row = name_col;
                     }
                     let mut rt = RichText::new(row).monospace();
-                    if !hl_glob.is_empty() && wincraft_core::dirapi::glob_match(&hl_glob, &e.name) {
-                        let c = match hl_pal.as_str() {
-                            "green" => Color32::from_rgb(16, 185, 129),
-                            "red" => Color32::from_rgb(248, 113, 113),
-                            "blue" => Color32::from_rgb(96, 165, 250),
-                            _ => Color32::from_rgb(245, 158, 11),
-                        };
+                    let rule_hit = hl_rules
+                        .iter()
+                        .find(|(g, _)| wincraft_core::dirapi::glob_match(g, &e.name))
+                        .map(|(_, pal)| palette_color(pal));
+                    if let Some(c) = rule_hit {
                         rt = rt.color(c);
                     } else if hl {
                         if e.is_symlink || e.link_target.is_some() {
@@ -2875,6 +3093,47 @@ impl WinCraftApp {
             self.commander_load(false);
             self.cmd_loaded = true;
         }
+        // Copy queue: one item per frame so the window stays responsive.
+        if !self.cmd_queue.is_empty() && self.arm_confirm {
+            let (src, dst, label) = self.cmd_queue.remove(0);
+            let cmd = Command::FsFile {
+                args: wincraft_core::fileapi::FileOpArgs {
+                    operation: "copy_file".to_string(),
+                    path: Some(PathBuf::from(src)),
+                    destination_path: Some(PathBuf::from(dst)),
+                    overwrite: true,
+                    create_parents: true,
+                    confirm: true,
+                    ..Default::default()
+                },
+            };
+            self.cmd_msg = match self.exec(&cmd) {
+                Ok(_) => format!("queue: copied {label} ({} left)", self.cmd_queue.len()),
+                Err(e) => format!("queue item failed ({label}): {e}"),
+            };
+            if self.cmd_queue.is_empty() {
+                self.cmd_do_compare();
+            }
+        }
+        if !self.cmd_queue.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "Queue: {} pending{}",
+                        self.cmd_queue.len(),
+                        if self.arm_confirm {
+                            ""
+                        } else {
+                            " (arm Confirm to run)"
+                        }
+                    ))
+                    .strong(),
+                );
+                if ui.small_button("Clear queue").clicked() {
+                    self.cmd_queue.clear();
+                }
+            });
+        }
         ui.horizontal(|ui| {
             if ui
                 .button(if de { "Beide neu laden" } else { "Reload both" })
@@ -2911,15 +3170,25 @@ impl WinCraftApp {
                 }
             }
             ui.separator();
-            ui.label("Rule:");
+            ui.label("Rules:");
             ui.add(
-                egui::TextEdit::singleline(&mut self.cmd_hl_glob)
-                    .desired_width(80.0)
-                    .hint_text("*.bak"),
+                egui::TextEdit::singleline(&mut self.cmd_hl_rules)
+                    .desired_width(170.0)
+                    .hint_text("*.bak=amber;*.tmp=red"),
             );
-            for p in ["amber", "green", "red", "blue"] {
-                if ui.selectable_label(self.cmd_hl_palette == p, p).clicked() {
-                    self.cmd_hl_palette = p.to_string();
+            if ui.small_button("Jump L").clicked() {
+                self.cmd_jump(true);
+            }
+            if ui.small_button("Jump R").clicked() {
+                self.cmd_jump(false);
+            }
+            if ui.small_button("Open selected").clicked() {
+                if let Some(s) = self
+                    .cmd_left_sel
+                    .clone()
+                    .or_else(|| self.cmd_right_sel.clone())
+                {
+                    self.open_external_file(Path::new(&s));
                 }
             }
             if ui.small_button("Pin selection").clicked() {
@@ -3069,7 +3338,15 @@ impl WinCraftApp {
             });
             ui.horizontal(|ui| {
                 ui.label(if de { "Entpacken nach:" } else { "Extract to:" });
-                ui.add(egui::TextEdit::singleline(&mut self.cmd_archive_dest).desired_width(320.0));
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_archive_dest).desired_width(240.0));
+                ui.label(if de {
+                    "Nur Einträge:"
+                } else {
+                    "Only entries:"
+                });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cmd_archive_entries).desired_width(170.0),
+                );
                 let armed = self.arm_confirm;
                 let can = armed
                     && !self.cmd_archive_path.trim().is_empty()
@@ -3077,15 +3354,31 @@ impl WinCraftApp {
                 if ui
                     .add_enabled(
                         can,
-                        egui::Button::new(if de { "Alles entpacken" } else { "Extract all" }),
+                        egui::Button::new(if de { "Entpacken" } else { "Extract" }),
                     )
                     .clicked()
                 {
-                    let cmd = Command::FsArchiveExtract {
-                        archive: PathBuf::from(self.cmd_archive_path.trim()),
-                        destination: PathBuf::from(self.cmd_archive_dest.trim()),
-                        overwrite: false,
-                        confirm: armed,
+                    let names: Vec<String> = self
+                        .cmd_archive_entries
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    let cmd = if names.is_empty() {
+                        Command::FsArchiveExtract {
+                            archive: PathBuf::from(self.cmd_archive_path.trim()),
+                            destination: PathBuf::from(self.cmd_archive_dest.trim()),
+                            overwrite: false,
+                            confirm: armed,
+                        }
+                    } else {
+                        Command::FsArchiveExtractEntries {
+                            archive: PathBuf::from(self.cmd_archive_path.trim()),
+                            destination: PathBuf::from(self.cmd_archive_dest.trim()),
+                            entries: names,
+                            overwrite: false,
+                            confirm: armed,
+                        }
                     };
                     self.cmd_msg = match self.exec(&cmd) {
                         Ok(v) => format!(
@@ -3952,6 +4245,28 @@ impl WinCraftApp {
                         .and_then(|x| x.as_u64())
                         .unwrap_or(0),
                 ));
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(if de {
+                            "Alle -> rechts in Warteschlange"
+                        } else {
+                            "Queue all -> right"
+                        })
+                        .clicked()
+                    {
+                        self.queue_from_compare(true);
+                    }
+                    if ui
+                        .button(if de {
+                            "Alle -> links in Warteschlange"
+                        } else {
+                            "Queue all -> left"
+                        })
+                        .clicked()
+                    {
+                        self.queue_from_compare(false);
+                    }
+                });
                 let armed = self.arm_confirm;
                 let mut pending: Option<(String, String, String)> = None;
                 egui::ScrollArea::vertical()
@@ -4042,6 +4357,7 @@ impl WinCraftApp {
                 }
             }
         });
+        self.save_commander_state();
     }
 
     fn cmd_do_compare(&mut self) {
@@ -4348,21 +4664,17 @@ impl WinCraftApp {
         }
         if self.cmd_edit_viewer {
             let content = self.cmd_edit_content.clone();
+            let dark = ui.visuals().dark_mode;
             egui::ScrollArea::both()
                 .id_salt("editor_viewer")
                 .max_height(520.0)
                 .show(ui, |ui| {
-                    let mut text = String::new();
                     for (i, line) in content.lines().enumerate() {
-                        text.push_str(&format!("{:>5}  {}\n", i + 1, line));
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("{:>5}", i + 1)).monospace().weak());
+                            ui.label(syntax_job(line, dark));
+                        });
                     }
-                    ui.add(
-                        egui::TextEdit::multiline(&mut text)
-                            .code_editor()
-                            .desired_rows(20)
-                            .desired_width(f32::INFINITY)
-                            .interactive(false),
-                    );
                 });
         } else {
             ui.horizontal(|ui| {
