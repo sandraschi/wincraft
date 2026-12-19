@@ -9,7 +9,7 @@ the CLI, the MCP server and the desktop window all route through `wincraft_core:
 |---|---|---|
 | `crates/wincraft-core` | L1 | `Command` enum, `dispatch(cmd, opts)`, `ExecOptions` (read-only, confirmation, confinement root), tool catalog (`tools_catalog`, `mcp_tools::tools_json`, `mcp_tools::parse_mcp_tool_call`), tabular export engine (`export.rs`), and the domain modules below. No egui, no clap, no ports. |
 | `crates/wincraft-mcp` | L2 | `wincraft` binary: clap CLI (a verb per tool, generic `file`/`dir`/`search`/`link --op` portmanteau verbs, Cards/List/JSON/CSV/MD/TXT, filter/sort/page/export) and `wincraft mcp` stdio JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `resources/list`; 60 tools). |
-| `crates/wincraft-app` | L3 | `wincraft-app` binary + `wincraft_app` library: the desktop window on `craft_biz_ui::app::Shell` (`impl SuiteApp for WinCraftApp`), the 15 workspace pages, welcome overlay (`welcome.rs`), and the `COVERAGE` table mapping all 60 MCP tools to window places. |
+| `crates/wincraft-app` | L3 | `wincraft-app` binary + `wincraft_app` library: the desktop window on `craft_biz_ui::app::Shell` (`impl SuiteApp for WinCraftApp`), the 17 workspace pages, welcome overlay (`welcome.rs`), and the `COVERAGE` table mapping all 60 MCP tools to window places. |
 | `crates/cushion-treemap` | lib | Squarified hierarchical cushion treemap layout engine, shared with the MFT treemap page. |
 
 ## Core modules (`wincraft-core/src`)
@@ -64,12 +64,13 @@ The app supplies, through `SuiteApp`:
 
 - `tools()` -> `wincraft_core::mcp_tools::tools_json()` (60 tools).
 - `call(tool, args)` -> `parse_mcp_tool_call` -> `dispatch` (same path as CLI and MCP).
-- `nav()` -> the 15 pages: Host & Disks, Processes, Ports, CPU Audit & Thermals, RAM Weeder,
+- `nav()` -> the 17 pages: Host & Disks, Processes, Ports, CPU Audit & Thermals, RAM Weeder,
   High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry,
   Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings, FAR Commander
-  (view 12: tabbed dual panes, sortable columns, marks, link dialog, attribute/date get+set,
+  (tabbed dual panes, sortable columns, marks, link dialog, attribute/date get+set,
   multi-rename preview/apply, split/combine, hex viewer, folder compare with copy sync),
-  Editor & Viewer (view 13: line-number viewer, editor with find/replace, Save, Undo last save).
+  Folder Rename (preview-first batch rename), Folder Sync (compare then update/mirror/two-way),
+  Editor & Viewer (line-number viewer, editor with find/replace, Save, Undo last save).
 - `view()` -> `render_active_page` (Cards default, List, JSON; filter/sort/pagination/export per
   dataset; quick actions call `Commands` directly) plus the welcome overlay on first run.
 - `menus()` / `menu_action()` -> WinCraft-specific File, Export, Commands, Safety and help items.

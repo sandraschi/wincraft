@@ -12,6 +12,8 @@ use craft_biz_ui::menu::{Item, Menu};
 use craft_biz_ui::Tone;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
 
+mod rename_page;
+mod sync_page;
 mod welcome;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -209,11 +211,13 @@ enum Page {
     ShellConsole,
     Settings,
     Commander,
+    Rename,
+    Sync,
     EditorViewer,
 }
 
 impl Page {
-    pub const fn all() -> [Page; 15] {
+    pub const fn all() -> [Page; 17] {
         [
             Page::Dashboard,
             Page::Processes,
@@ -229,6 +233,8 @@ impl Page {
             Page::ShellConsole,
             Page::Settings,
             Page::Commander,
+            Page::Rename,
+            Page::Sync,
             Page::EditorViewer,
         ]
     }
@@ -249,6 +255,8 @@ impl Page {
             Page::ShellConsole => "Shell Console",
             Page::Settings => "Settings",
             Page::Commander => "FAR Commander",
+            Page::Rename => "Folder Rename",
+            Page::Sync => "Folder Sync",
             Page::EditorViewer => "Editor & Viewer",
         }
     }
@@ -269,6 +277,8 @@ impl Page {
             Page::ShellConsole => "Shell-Konsole",
             Page::Settings => "Einstellungen",
             Page::Commander => "FAR-Commander",
+            Page::Rename => "Ordner umbenennen",
+            Page::Sync => "Ordner synchronisieren",
             Page::EditorViewer => "Editor & Betrachter",
         }
     }
@@ -290,6 +300,8 @@ impl Page {
             Page::ShellConsole => "\u{25B6}",
             Page::Settings => "\u{2699}",
             Page::Commander => "\u{25A6}",
+            Page::Rename => "\u{25A4}",
+            Page::Sync => "\u{21BB}",
             Page::EditorViewer => "\u{25A4}",
         }
     }
@@ -350,6 +362,8 @@ pub static MENU_CATALOG: &[(&str, &str, &str)] = &[
     ("cmd_run_cpu_audit", "Run CPU Thermals & Audit", ""),
     ("cmd_run_doctor", "Verify Restart Manager Doctor", ""),
     ("cmd_scan_mft", "Scan Drive MFT Records", ""),
+    ("cmd_open_rename", "Open Folder Rename", ""),
+    ("cmd_open_sync", "Open Folder Sync", ""),
     (
         "cmd_treemap_browser",
         "Open Interactive D3 Treemap in Browser",
@@ -480,7 +494,7 @@ pub const COVERAGE: &[(&str, &str)] = &[
     ),
     (
         "win_fs_multi_rename",
-        "FAR Commander page multi-rename (preview then Apply, confirm gate)",
+        "Folder Rename page (preview then Apply, confirm gate); FAR Commander multi-rename section",
     ),
     ("win_fs_split", "Ctrl+K command palette form (confirm gate)"),
     (
@@ -489,11 +503,11 @@ pub const COVERAGE: &[(&str, &str)] = &[
     ),
     (
         "win_fs_compare_trees",
-        "FAR Commander page compare folders with copy sync",
+        "Folder Sync page compare; FAR Commander compare folders section",
     ),
     (
         "win_fs_sync",
-        "FAR Commander page folder sync (update / mirror / two-way, dry-run then Apply)",
+        "Folder Sync page (update / mirror / two-way, dry-run then Apply)",
     ),
     (
         "win_fs_archive_extract",
@@ -594,6 +608,8 @@ pub struct WinCraftApp {
     cmd_rename_suffix: String,
     cmd_rename_case: String,
     cmd_rename_dirs: bool,
+    cmd_rename_recursive: bool,
+    cmd_rename_case_sensitive: bool,
     cmd_rename_plan: Option<Value>,
     cmd_hex_path: String,
     cmd_hex_offset: String,
@@ -609,6 +625,7 @@ pub struct WinCraftApp {
     cmd_cmp_exclude: String,
     cmd_cmp_slack: String,
     cmd_sync_mode: String,
+    cmd_cmp_recursive: bool,
     cmd_sync_plan: Option<Value>,
     cmd_highlight_links: bool,
     cmd_loaded: bool,
@@ -755,6 +772,8 @@ impl Default for WinCraftApp {
             cmd_rename_suffix: String::new(),
             cmd_rename_case: String::new(),
             cmd_rename_dirs: false,
+            cmd_rename_recursive: false,
+            cmd_rename_case_sensitive: false,
             cmd_rename_plan: None,
             cmd_hex_path: String::new(),
             cmd_hex_offset: "0".to_string(),
@@ -770,6 +789,7 @@ impl Default for WinCraftApp {
             cmd_cmp_exclude: String::new(),
             cmd_cmp_slack: "0".to_string(),
             cmd_sync_mode: "update".to_string(),
+            cmd_cmp_recursive: true,
             cmd_sync_plan: None,
             cmd_highlight_links: true,
             cmd_loaded: false,
@@ -1169,6 +1189,22 @@ impl WinCraftApp {
                 self.goto_page(Page::EditorViewer);
                 Ok(json!({ "page": 14 }))
             }
+            "cmd_open_rename" => {
+                self.goto_page(Page::Rename);
+                Ok(json!({ "page": "rename" }))
+            }
+            "cmd_open_sync" => {
+                self.goto_page(Page::Sync);
+                Ok(json!({ "page": "sync" }))
+            }
+            "view_page_rename" => {
+                self.goto_page(Page::Rename);
+                Ok(json!({ "page": "rename" }))
+            }
+            "view_page_sync" => {
+                self.goto_page(Page::Sync);
+                Ok(json!({ "page": "sync" }))
+            }
             "view_zoom_in" => Ok(json!({ "zoom": "in" })),
             "view_zoom_out" => Ok(json!({ "zoom": "out" })),
             "view_zoom_reset" => Ok(json!({ "zoom": "reset" })),
@@ -1296,6 +1332,13 @@ impl WinCraftApp {
             Page::ShellConsole => ("shell", self.shell_output.as_ref().cloned()),
             Page::Settings => ("settings", None),
             Page::Commander => ("commander", None),
+            Page::Rename => ("rename", self.cmd_rename_plan.clone()),
+            Page::Sync => (
+                "sync",
+                self.cmd_sync_plan
+                    .clone()
+                    .or_else(|| self.cmd_cmp_result.clone()),
+            ),
             Page::EditorViewer => ("editor", None),
         };
 
@@ -3112,6 +3155,31 @@ impl WinCraftApp {
         } else {
             "Dual panes, link dialog (Alt+F6), attributes/dates, multi-rename with preview, hex viewer and folder compare. Mutating actions need the Confirm gate armed in the top bar."
         });
+        ui.horizontal(|ui| {
+            if ui
+                .button(if de {
+                    "Seite Ordner umbenennen"
+                } else {
+                    "Open Folder Rename page"
+                })
+                .clicked()
+            {
+                self.cmd_rename_dir = self.cmd_left.clone();
+                self.goto_page(Page::Rename);
+            }
+            if ui
+                .button(if de {
+                    "Seite Ordner synchronisieren"
+                } else {
+                    "Open Folder Sync page"
+                })
+                .clicked()
+            {
+                self.cmd_cmp_left = self.cmd_left.clone();
+                self.cmd_cmp_right = self.cmd_right.clone();
+                self.goto_page(Page::Sync);
+            }
+        });
         if !self.cmd_loaded {
             self.commander_load(true);
             self.commander_load(false);
@@ -4498,7 +4566,7 @@ impl WinCraftApp {
                 path: Some(PathBuf::from(self.cmd_cmp_left.trim())),
                 path2: Some(PathBuf::from(self.cmd_cmp_right.trim())),
                 mode: self.cmd_cmp_mode.clone(),
-                recursive: true,
+                recursive: self.cmd_cmp_recursive,
                 max_results: 200,
                 include: if self.cmd_cmp_include.trim().is_empty() {
                     None
@@ -4531,7 +4599,7 @@ impl WinCraftApp {
                 path2: Some(PathBuf::from(self.cmd_cmp_right.trim())),
                 sync_mode: self.cmd_sync_mode.clone(),
                 mode: self.cmd_cmp_mode.clone(),
-                recursive: true,
+                recursive: self.cmd_cmp_recursive,
                 include: if self.cmd_cmp_include.trim().is_empty() {
                     None
                 } else {
@@ -5625,6 +5693,12 @@ impl WinCraftApp {
             Page::Commander => {
                 self.render_commander_page(ui);
             }
+            Page::Rename => {
+                self.render_rename_page(ui);
+            }
+            Page::Sync => {
+                self.render_sync_page(ui);
+            }
             Page::EditorViewer => {
                 self.render_editor_page(ui);
             }
@@ -5911,6 +5985,14 @@ impl SuiteApp for WinCraftApp {
                 "cmd_scan_mft",
             ),
             Item::action(
+                f.t("Ordner umbenennen", "Open Folder Rename"),
+                "cmd_open_rename",
+            ),
+            Item::action(
+                f.t("Ordner synchronisieren", "Open Folder Sync"),
+                "cmd_open_sync",
+            ),
+            Item::action(
                 f.t("Treemap im Browser öffnen", "Open Treemap in Browser"),
                 "cmd_treemap_browser",
             ),
@@ -6187,14 +6269,18 @@ mod tests {
         assert!(ids.contains(&"help_palette"));
         assert!(ids.contains(&"help_shortcuts"));
         assert!(ids.contains(&"help_about"));
-        assert_eq!(Page::all().len(), 15);
+        assert_eq!(Page::all().len(), 17);
         assert!(Page::all().contains(&Page::Processes));
         assert!(Page::all().contains(&Page::Ports));
         assert!(Page::all().contains(&Page::Settings));
         assert!(Page::all().contains(&Page::ShellConsole));
         assert!(Page::all().contains(&Page::Commander));
+        assert!(Page::all().contains(&Page::Rename));
+        assert!(Page::all().contains(&Page::Sync));
         assert!(Page::all().contains(&Page::EditorViewer));
         assert_eq!(Page::from_index(Page::Commander.index()), Page::Commander);
+        assert_eq!(Page::from_index(Page::Rename.index()), Page::Rename);
+        assert_eq!(Page::from_index(Page::Sync.index()), Page::Sync);
         assert_eq!(
             Page::from_index(Page::EditorViewer.index()),
             Page::EditorViewer
