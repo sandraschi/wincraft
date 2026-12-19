@@ -513,12 +513,31 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
             let destination = str_arg("destination")
                 .or_else(|| str_arg("destination_path"))
                 .ok_or_else(|| "Missing 'destination' for win_fs_archive_extract".to_string())?;
-            Ok(Command::FsArchiveExtract {
-                archive: PathBuf::from(archive),
-                destination: PathBuf::from(destination),
-                overwrite: bool_arg("overwrite", false),
-                confirm: bool_arg("confirm", false),
-            })
+            let entries: Vec<String> = args
+                .get("entries")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if entries.is_empty() {
+                Ok(Command::FsArchiveExtract {
+                    archive: PathBuf::from(archive),
+                    destination: PathBuf::from(destination),
+                    overwrite: bool_arg("overwrite", false),
+                    confirm: bool_arg("confirm", false),
+                })
+            } else {
+                Ok(Command::FsArchiveExtractEntries {
+                    archive: PathBuf::from(archive),
+                    destination: PathBuf::from(destination),
+                    entries,
+                    overwrite: bool_arg("overwrite", false),
+                    confirm: bool_arg("confirm", false),
+                })
+            }
         }
         "win_fs_hex" | "fs_hex" | "hex_dump" | "read_hex" => {
             let path = str_arg("path").ok_or_else(|| "Missing 'path'".to_string())?;
@@ -679,7 +698,8 @@ pub fn tools_json() -> Vec<Value> {
                         "length": { "type": "integer", "description": "win_fs_hex: bytes to dump (default 256, max 65536)" },
                         "find": { "type": "string", "description": "win_fs_hex: byte text to search for from offset; dump starts at the match (match_offset, null if not found)" },
                         "mode": { "type": "string", "description": "win_fs_compare_trees: size | mtime | hash (default size)" },
-                        "archive": { "type": "string", "description": "Archive path for win_fs_archive_extract (alias path)" },
+                        "archive": { "type": "string", "description": "Archive path for win_fs_archive_extract / win_fs_archive_list (alias path)" },
+                        "entries": { "type": "array", "items": { "type": "string" }, "description": "win_fs_archive_extract: extract only these entry names (omit for all)" },
                         "destination": { "type": "string", "description": "Extraction directory (win_fs_archive_extract) or destination path (win_fs_compress, admin exports)" },
                         "source": { "type": "string", "description": "Source path for win_fs_compress" },
                         "format": { "type": "string", "description": "win_fs_compress: zip | tar | gztar (default inferred from extension)" },

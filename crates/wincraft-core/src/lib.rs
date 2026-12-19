@@ -313,6 +313,13 @@ pub enum Command {
     FsArchiveList {
         archive: PathBuf,
     },
+    FsArchiveExtractEntries {
+        archive: PathBuf,
+        destination: PathBuf,
+        entries: Vec<String>,
+        overwrite: bool,
+        confirm: bool,
+    },
     FsCompress {
         operation: String,
         format: String,
@@ -1340,6 +1347,25 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
         Command::FsArchiveList { archive } => {
             let src = opts.check_path_allowed(archive)?;
             fileops::fs_archive_list(&src).map_err(|e| WinError::new("ARCHIVE_ERROR", e))
+        }
+        Command::FsArchiveExtractEntries {
+            archive,
+            destination,
+            entries,
+            overwrite,
+            confirm,
+        } => {
+            let src = opts.check_path_allowed(archive)?;
+            let dst = opts.check_path_allowed(destination)?;
+            fileops::fs_archive_extract_entries(
+                &src,
+                &dst,
+                entries,
+                *overwrite,
+                *confirm,
+                opts.read_only,
+            )
+            .map_err(|e| WinError::new("ARCHIVE_REFUSED", e))
         }
         Command::FsCompress {
             operation,

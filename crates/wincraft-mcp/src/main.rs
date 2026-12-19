@@ -487,12 +487,14 @@ enum Verb {
         #[arg(long)]
         find: Option<String>,
     },
-    /// Extract an archive (ZIP native; RAR/7z/tar via 7z.exe or tar.exe)
+    /// Extract an archive (ZIP native; RAR/7z/tar via 7z.exe or tar.exe); optional --entries names
     FsArchiveExtract {
         #[arg(long)]
         archive: PathBuf,
         #[arg(long)]
         destination: PathBuf,
+        #[arg(long, value_delimiter = ',')]
+        entries: Vec<String>,
         #[arg(long)]
         overwrite: bool,
         #[arg(long)]
@@ -1019,14 +1021,27 @@ fn verb_to_command(v: Verb) -> Option<Command> {
         Verb::FsArchiveExtract {
             archive,
             destination,
+            entries,
             overwrite,
             confirm,
-        } => Some(Command::FsArchiveExtract {
-            archive,
-            destination,
-            overwrite,
-            confirm,
-        }),
+        } => {
+            if entries.is_empty() {
+                Some(Command::FsArchiveExtract {
+                    archive,
+                    destination,
+                    overwrite,
+                    confirm,
+                })
+            } else {
+                Some(Command::FsArchiveExtractEntries {
+                    archive,
+                    destination,
+                    entries,
+                    overwrite,
+                    confirm,
+                })
+            }
+        }
         Verb::CompareTrees {
             path,
             path2,

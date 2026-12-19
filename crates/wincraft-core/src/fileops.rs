@@ -959,6 +959,156 @@ fn find_tar() -> Option<PathBuf> {
     None
 }
 
+/// Extract only named entries (FAR "extract selected"): ZIP natively, other
+/// formats through `7z x ... <names>` or `tar -xf ... <names>`.
+pub fn fs_archive_extract_entries(
+    archive_path: &Path,
+    destination: &Path,
+    entries: &[String],
+    overwrite: bool,
+    confirm: bool,
+    read_only: bool,
+) -> Result<serde_json::Value, String> {
+    if read_only {
+        return Err("WinCraft is in read-only mode; fs_archive_extract refused".to_string());
+    }
+    if !confirm {
+        return Err("fs_archive_extract is mutating and requires confirm=true".to_string());
+    }
+    if entries.is_empty() {
+        return Err(
+            "entries must not be empty (use fs_archive_extract for everything)".to_string(),
+        );
+    }
+    if !archive_path.is_file() {
+        return Err(format!("Archive not found: {}", archive_path.display()));
+    }
+    fs::create_dir_all(destination).map_err(|e| {
+        format!(
+            "Failed to create destination {}: {e}",
+            destination.display()
+        )
+    })?;
+    let ext = archive_path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if ext == "zip" {
+        let file = File::open(archive_path)
+            .map_err(|e| format!("Failed to open {}: {e}", archive_path.display()))?;
+        let mut zip = zip::ZipArchive::new(file)
+            .map_err(|e| format!("Invalid zip archive {}: {e}", archive_path.display()))?;
+        let wanted: std::collections::BTreeSet<String> =
+            entries.iter().map(|s| s.replace('\\', "/")).collect();
+        let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut files = 0u64;
+        let mut bytes = 0u64;
+        let mut skipped_existing = 0u64;
+        for i in 0..zip.len() {
+            let Ok(mut entry) = zip.by_index(i) else {
+                continue;
+            };
+            let name = entry.name().replace('\\', "/");
+            if !wanted.contains(&name) {
+                continue;
+            }
+            found.insert(name);
+            let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                continue;
+            };
+            let out_path = destination.join(&rel);
+            if entry.is_dir() {
+                let _ = fs::create_dir_all(&out_path);
+                continue;
+            }
+            if out_path.exists() && !overwrite {
+                skipped_existing += 1;
+                continue;
+            }
+            if let Some(parent) = out_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let mut out = File::create(&out_path)
+                .map_err(|e| format!("Failed to create {}: {e}", out_path.display()))?;
+            bytes += std::io::copy(&mut entry, &mut out)
+                .map_err(|e| format!("Failed extracting {}: {e}", out_path.display()))?;
+            files += 1;
+        }
+        let not_found = entries.len().saturating_sub(found.len());
+        return Ok(serde_json::json!({
+            "success": true,
+            "archive": archive_path.display().to_string(),
+            "destination": destination.display().to_string(),
+            "format": "zip",
+            "tool": "zip (native)",
+            "requested": entries.len(),
+            "files_extracted": files,
+            "bytes_extracted": bytes,
+            "skipped_existing": skipped_existing,
+            "not_found": not_found,
+        }));
+    }
+    let mut errors: Vec<String> = Vec::new();
+    if let Some(seven) = find_7z() {
+        let mut cmd = std::process::Command::new(&seven);
+        cmd.arg("x")
+            .arg("-y")
+            .arg(format!("-o{}", destination.display()))
+            .arg(archive_path);
+        for e in entries {
+            cmd.arg(e);
+        }
+        match cmd.output() {
+            Ok(o) if o.status.success() => {
+                let (files, bytes) = count_tree(destination);
+                return Ok(serde_json::json!({
+                    "success": true,
+                    "archive": archive_path.display().to_string(),
+                    "destination": destination.display().to_string(),
+                    "format": ext,
+                    "tool": seven.display().to_string(),
+                    "requested": entries.len(),
+                    "files_extracted": files,
+                    "bytes_extracted": bytes,
+                    "overwrite_honoured": false,
+                }));
+            }
+            Ok(o) => errors.push(format!("7z exit {}", o.status.code().unwrap_or(-1))),
+            Err(e) => errors.push(format!("7z failed: {e}")),
+        }
+    }
+    if let Some(tar) = find_tar() {
+        let mut cmd = std::process::Command::new(&tar);
+        cmd.arg("-xf").arg(archive_path).arg("-C").arg(destination);
+        for e in entries {
+            cmd.arg(e);
+        }
+        match cmd.output() {
+            Ok(o) if o.status.success() => {
+                let (files, bytes) = count_tree(destination);
+                return Ok(serde_json::json!({
+                    "success": true,
+                    "archive": archive_path.display().to_string(),
+                    "destination": destination.display().to_string(),
+                    "format": ext,
+                    "tool": tar.display().to_string(),
+                    "requested": entries.len(),
+                    "files_extracted": files,
+                    "bytes_extracted": bytes,
+                    "overwrite_honoured": false,
+                }));
+            }
+            Ok(o) => errors.push(format!("tar exit {}", o.status.code().unwrap_or(-1))),
+            Err(e) => errors.push(format!("tar failed: {e}")),
+        }
+    }
+    Err(format!(
+        "No extractor succeeded for selected entries of {}: {}",
+        archive_path.display(),
+        errors.join("; ")
+    ))
+}
+
 /// List archive entries: ZIP natively, RAR/7z/tar via `7z l -slt` when
 /// installed else `tar -tf` (names only). Read-only.
 pub fn fs_archive_list(archive_path: &Path) -> Result<serde_json::Value, String> {
