@@ -2,7 +2,7 @@
 
 Pure-Rust, UI-agnostic Windows host diagnostics, RAM Weeder, Restart Manager file-lock inspector, streaming FileOps, NSSM-safe SysAdmin, and NTFS MFT storage engine.
 
-Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) execute every command (46 MCP tools) through `wincraft_core::dispatch(cmd, opts)` so CLI, MCP, and GUI never diverge. `mcp_tools.rs` holds `parse_mcp_tool_call` + `tools_json` shared by L2 and L3.
+Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) execute every command (58 MCP tools) through `wincraft_core::dispatch(cmd, opts)` so CLI, MCP, and GUI never diverge. `mcp_tools.rs` holds `parse_mcp_tool_call` + `tools_json` shared by L2 and L3.
 
 ## Modules
 
@@ -21,6 +21,8 @@ Both `wincraft-mcp` (L2 CLI + MCP stdio) and `wincraft-app` (L3 egui desktop) ex
 | `mcp_tools.rs` | MCP tool name/argument mapping and public tool schema shared by L2 and L3. |
 | `fileapi.rs`, `dirapi.rs`, `searchapi.rs` | filesystem-mcp port: `win_fs_file`, `win_fs_dir`, `win_fs_search` (atomic LF writes, `.bak`, glob/tree, diff, todos, symbols, JSON validation, project analysis). |
 | `links.rs`, `farops.rs` | FAR-derived `win_fs_link`, `win_fs_multi_rename`, `win_fs_split`, `win_fs_hex`, `win_fs_compare_trees`; `nlink`/`link_target` helpers. |
+| `jsonops.rs` | JSON utilities (`win_json`): read, validate, format, write, RFC 7386 merge patch, extract from text. |
+| `winadmin.rs` | winops parity: `win_sys_query`, `win_proc_mgmt`, `win_env_vars`, `win_firewall`, `win_acl`, `win_task_admin`, `win_reg_admin`, `win_event_admin`, `win_apps`, `win_accounts` (PowerShell CIM/cmdlets + icacls/schtasks/reg/wevtutil/net). |
 
 ## Safety Invariants
 
