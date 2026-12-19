@@ -19,6 +19,7 @@ pub mod mcp_tools;
 pub mod proc_ports;
 pub mod searchapi;
 pub mod shell;
+pub mod syncops;
 pub mod sysadmin;
 pub mod winadmin;
 pub mod wiztree;
@@ -178,6 +179,8 @@ pub enum Command {
         query: String,
         ext: Option<String>,
         max_matches: usize,
+        #[serde(default)]
+        regex: bool,
     },
     FsBackupWrite {
         path: PathBuf,
@@ -303,6 +306,9 @@ pub enum Command {
     },
     FsCompareTrees {
         args: farops::CompareTreesArgs,
+    },
+    FsSync {
+        args: syncops::SyncArgs,
     },
     FsArchiveExtract {
         archive: PathBuf,
@@ -455,7 +461,7 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "fileops",
             read_only: true,
             confirm_gated: false,
-            description: "Search text files for a substring/pattern while skipping binary files and build directories.",
+            description: "Search text files for a substring (or regex when regex=true) while skipping binary files and build directories.",
         },
         ToolSpec {
             name: "win_fs_backup_write",
@@ -616,7 +622,7 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "files",
             read_only: false,
             confirm_gated: true,
-            description: "Portmanteau file_ops: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit. Atomic LF-normalised writes with .bak; mutating operations require confirm=true.",
+            description: "Portmanteau file_ops: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit, lock_status. Atomic LF-normalised writes with .bak; mutating operations require confirm=true.",
         },
         ToolSpec {
             name: "win_fs_dir",
@@ -630,7 +636,7 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "files",
             read_only: true,
             confirm_gated: false,
-            description: "Portmanteau search_ops: count_pattern, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, analyze_project.",
+            description: "Portmanteau search_ops: count_pattern, grep_regex, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, validate_config, run_linter, analyze_project.",
         },
         ToolSpec {
             name: "win_fs_link",
@@ -644,7 +650,7 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "files",
             read_only: false,
             confirm_gated: true,
-            description: "FAR multi-rename: rule (find/replace on file names, optional filter glob, case_sensitive) or explicit renames, with dry_run preview (default true). Applying (dry_run=false) requires confirm=true; swaps are handled through staging; conflicts refuse the batch.",
+            description: "FAR/BRU multi-rename: find/replace (regex, {n}/{date}/{time}/{parent}), prefix/suffix, case, folders, dry_run preview (default true), undo sidecar. Applying (dry_run=false) requires confirm=true; swaps use staging; conflicts refuse the batch.",
         },
         ToolSpec {
             name: "win_fs_split",
@@ -665,7 +671,14 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             domain: "files",
             read_only: true,
             confirm_gated: false,
-            description: "Compare two directory trees by size, mtime or SHA-256 content hash: only_in_left, only_in_right, different, identical counts (FAR folder compare backend).",
+            description: "Compare two directory trees by size, mtime or SHA-256: only_in_left/right orphans, different (newer_left/newer_right), identical; include/exclude globs and mtime slack.",
+        },
+        ToolSpec {
+            name: "win_fs_sync",
+            domain: "files",
+            read_only: false,
+            confirm_gated: true,
+            description: "Sync two folders: update (copy left->right, keep right extras), mirror (make right match left, deletions listed first), or two_way (copy newer both ways, skip same-time conflicts). dry_run defaults true; applying requires confirm=true and writes a .bak before overwrite/delete.",
         },
         ToolSpec {
             name: "win_fs_archive_extract",
@@ -864,9 +877,10 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             query,
             ext,
             max_matches,
+            regex,
         } => {
             let p = opts.check_path_allowed(path)?;
-            fileops::fs_grep(&p, query, ext.as_deref(), *max_matches)
+            fileops::fs_grep_ex(&p, query, ext.as_deref(), *max_matches, *regex)
                 .map_err(|e| WinError::new("GREP_ERROR", e))
         }
         Command::FsBackupWrite {
@@ -1333,6 +1347,30 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             }
             farops::compare_trees(&checked).map_err(|e| WinError::new("COMPARE_ERROR", e))
         }
+        Command::FsSync { args } => {
+            if !args.dry_run {
+                if opts.read_only {
+                    return Err(WinError::new(
+                        "READ_ONLY",
+                        "WinCraft is in read-only mode; sync refused",
+                    ));
+                }
+                if !args.confirm {
+                    return Err(WinError::new(
+                        "CONFIRM_REQUIRED",
+                        "win_fs_sync with dry_run=false is mutating and requires confirm=true",
+                    ));
+                }
+            }
+            let mut checked = args.clone();
+            if let Some(p) = &args.path {
+                checked.path = Some(opts.check_path_allowed(p)?);
+            }
+            if let Some(p) = &args.path2 {
+                checked.path2 = Some(opts.check_path_allowed(p)?);
+            }
+            syncops::sync_trees(&checked).map_err(|e| WinError::new("SYNC_ERROR", e))
+        }
         Command::FsArchiveExtract {
             archive,
             destination,
@@ -1472,9 +1510,9 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn catalog_has_59_tools_and_valid_metadata() {
+    fn catalog_has_60_tools_and_valid_metadata() {
         let tools = tools_catalog();
-        assert_eq!(tools.len(), 59);
+        assert_eq!(tools.len(), 60);
         for t in &tools {
             assert!(t.name.starts_with("win_"));
             assert!(!t.description.is_empty());

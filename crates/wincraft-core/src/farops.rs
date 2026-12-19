@@ -3,6 +3,7 @@
 
 use crate::dirapi::{glob_match, walk_files};
 use crate::hash::sha256_file;
+use chrono::Local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,9 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+
+/// Sidecar written after a successful multi-rename so `undo` can reverse it.
+pub const RENAME_UNDO_FILE: &str = ".wincraft-rename-undo.json";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RenamePair {
@@ -32,6 +36,21 @@ pub struct RenameArgs {
     /// Starting number for `{n}` counter tokens in `replace` (0/absent = 1).
     #[serde(default)]
     pub counter_start: u64,
+    /// Also rename directories (deepest first so nested paths stay valid).
+    #[serde(default)]
+    pub include_dirs: bool,
+    /// Case transform after find/replace: `lower`, `upper`, or `title`.
+    #[serde(default)]
+    pub case: Option<String>,
+    /// Prefix inserted at the start of the name (tokens allowed).
+    #[serde(default)]
+    pub prefix: Option<String>,
+    /// Suffix inserted before the extension (tokens allowed).
+    #[serde(default)]
+    pub suffix: Option<String>,
+    /// Reverse the last successful rename recorded in the undo sidecar.
+    #[serde(default)]
+    pub undo: bool,
     pub dry_run: bool,
     pub confirm: bool,
 }
@@ -56,13 +75,44 @@ pub struct HexArgs {
     pub find: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompareTreesArgs {
     pub path: Option<PathBuf>,
     pub path2: Option<PathBuf>,
     pub mode: String,
     pub recursive: bool,
     pub max_results: usize,
+    /// Glob on file/dir names or relative paths (e.g. `*.txt`).
+    #[serde(default)]
+    pub include: Option<String>,
+    /// Glob to skip (name or relative path).
+    #[serde(default)]
+    pub exclude: Option<String>,
+    /// Seconds of mtime slack treated as equal (mtime mode and newer/older).
+    #[serde(default)]
+    pub slack_secs: u64,
+}
+
+impl Default for CompareTreesArgs {
+    fn default() -> Self {
+        Self {
+            path: None,
+            path2: None,
+            mode: "size".to_string(),
+            recursive: true,
+            max_results: 500,
+            include: None,
+            exclude: None,
+            slack_secs: 0,
+        }
+    }
+}
+
+/// One collected tree node (file or directory).
+#[derive(Debug, Clone)]
+pub(crate) struct TreeEntry {
+    pub meta: fs::Metadata,
+    pub is_dir: bool,
 }
 
 fn require_path<'a>(p: &'a Option<PathBuf>, what: &str) -> Result<&'a Path, String> {
@@ -116,8 +166,116 @@ pub fn expand_counter(template: &str, n: u64) -> String {
     out
 }
 
-/// Apply the rename rule (literal or regex, with `{n}` counter) to one name.
-fn apply_rule(name: &str, args: &RenameArgs, ordinal: u64) -> Result<String, String> {
+/// Expand `{n}` / `{n:03}`, `{date}`, `{time}` and `{parent}` in a template.
+pub fn expand_tokens(template: &str, n: u64, parent: &str, date: &str, time: &str) -> String {
+    let with_n = expand_counter(template, n);
+    with_n
+        .replace("{date}", date)
+        .replace("{time}", time)
+        .replace("{parent}", parent)
+}
+
+fn apply_case(name: &str, case: &str) -> String {
+    match case {
+        "lower" => name.to_lowercase(),
+        "upper" => name.to_uppercase(),
+        "title" => {
+            let (stem, ext) = split_stem_ext(name);
+            let titled = stem
+                .split([' ', '_', '-'])
+                .map(|w| {
+                    let mut cs = w.chars();
+                    match cs.next() {
+                        Some(f) => {
+                            let mut s = f.to_uppercase().collect::<String>();
+                            s.push_str(&cs.as_str().to_lowercase());
+                            s
+                        }
+                        None => String::new(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            // Restore original separators by walking the stem; fall back to titled stem.
+            let restored = restore_separators(stem, &titled);
+            match ext {
+                Some(e) => format!("{restored}.{e}"),
+                None => restored,
+            }
+        }
+        _ => name.to_string(),
+    }
+}
+
+fn split_stem_ext(name: &str) -> (&str, Option<&str>) {
+    match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], Some(&name[i + 1..])),
+        _ => (name, None),
+    }
+}
+
+fn restore_separators(original_stem: &str, titled_words: &str) -> String {
+    let words: Vec<&str> = titled_words.split(' ').collect();
+    let mut out = String::new();
+    let mut wi = 0usize;
+    let mut cur = String::new();
+    for ch in original_stem.chars() {
+        if ch == ' ' || ch == '_' || ch == '-' {
+            if wi < words.len() {
+                out.push_str(words[wi]);
+                wi += 1;
+            } else {
+                out.push_str(&cur);
+            }
+            cur.clear();
+            out.push(ch);
+        } else {
+            cur.push(ch);
+        }
+    }
+    if wi < words.len() {
+        out.push_str(words[wi]);
+    } else if !cur.is_empty() {
+        out.push_str(&cur);
+    }
+    out
+}
+
+fn insert_prefix_suffix(name: &str, prefix: &str, suffix: &str) -> String {
+    let with_prefix = if prefix.is_empty() {
+        name.to_string()
+    } else {
+        format!("{prefix}{name}")
+    };
+    if suffix.is_empty() {
+        return with_prefix;
+    }
+    let (stem, ext) = split_stem_ext(&with_prefix);
+    match ext {
+        Some(e) => format!("{stem}{suffix}.{e}"),
+        None => format!("{with_prefix}{suffix}"),
+    }
+}
+
+fn rule_is_active(args: &RenameArgs) -> bool {
+    args.find.as_deref().is_some_and(|s| !s.is_empty())
+        || args.prefix.as_deref().is_some_and(|s| !s.is_empty())
+        || args.suffix.as_deref().is_some_and(|s| !s.is_empty())
+        || args
+            .case
+            .as_deref()
+            .is_some_and(|s| !s.is_empty() && s != "none")
+}
+
+/// Apply find/replace, case, prefix and suffix (with tokens) to one name.
+fn apply_rule(
+    name: &str,
+    parent: &str,
+    args: &RenameArgs,
+    ordinal: u64,
+    date: &str,
+    time: &str,
+) -> Result<String, String> {
     let find = args.find.as_deref().unwrap_or("");
     let template = args.replace.as_deref().unwrap_or("");
     let start = if args.counter_start == 0 {
@@ -125,8 +283,11 @@ fn apply_rule(name: &str, args: &RenameArgs, ordinal: u64) -> Result<String, Str
     } else {
         args.counter_start
     };
-    let replace = expand_counter(template, start + ordinal);
-    if args.regex {
+    let n = start + ordinal;
+    let replace = expand_tokens(template, n, parent, date, time);
+    let mut next = if find.is_empty() {
+        name.to_string()
+    } else if args.regex {
         let pattern = if args.case_sensitive {
             find.to_string()
         } else {
@@ -134,12 +295,29 @@ fn apply_rule(name: &str, args: &RenameArgs, ordinal: u64) -> Result<String, Str
         };
         let re = regex::Regex::new(&pattern).map_err(|e| format!("Invalid regex '{find}': {e}"))?;
         if !re.is_match(name) {
-            return Ok(name.to_string());
+            name.to_string()
+        } else {
+            re.replace_all(name, replace.as_str()).to_string()
         }
-        Ok(re.replace_all(name, replace.as_str()).to_string())
     } else {
-        Ok(replace_rule(name, find, &replace, args.case_sensitive))
+        replace_rule(name, find, &replace, args.case_sensitive)
+    };
+    if let Some(case) = args.case.as_deref() {
+        if !case.is_empty() && case != "none" {
+            next = apply_case(&next, case);
+        }
     }
+    let prefix = args
+        .prefix
+        .as_deref()
+        .map(|p| expand_tokens(p, n, parent, date, time))
+        .unwrap_or_default();
+    let suffix = args
+        .suffix
+        .as_deref()
+        .map(|s| expand_tokens(s, n, parent, date, time))
+        .unwrap_or_default();
+    Ok(insert_prefix_suffix(&next, &prefix, &suffix))
 }
 
 fn valid_file_name(name: &str) -> bool {
@@ -149,9 +327,118 @@ fn valid_file_name(name: &str) -> bool {
         && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
 }
 
+fn walk_dirs(root: &Path, recursive: bool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut children: Vec<PathBuf> = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.')
+                || matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "target" | "node_modules" | ".venv" | "__pycache__" | "dist"
+                )
+            {
+                continue;
+            }
+            let ft = entry.file_type().ok();
+            let is_symlink_dir = ft.as_ref().is_some_and(|t| t.is_symlink()) && path.is_dir();
+            if path.is_dir() && !is_symlink_dir {
+                if path != root {
+                    out.push(path.clone());
+                }
+                if recursive {
+                    children.push(path);
+                }
+            }
+        }
+        children.sort_by(|a, b| b.cmp(a));
+        stack.extend(children);
+    }
+    out.sort();
+    out
+}
+
+fn collect_rename_sources(base: &Path, args: &RenameArgs) -> Result<Vec<PathBuf>, String> {
+    let mut sources = if args.recursive {
+        walk_files(base, true, false, true)
+    } else {
+        let mut v: Vec<PathBuf> = fs::read_dir(base)
+            .map_err(|e| format!("Failed to read {}: {e}", base.display()))?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && !p.is_symlink())
+            .collect();
+        v.sort();
+        v
+    };
+    sources.retain(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_none_or(|n| n != RENAME_UNDO_FILE)
+    });
+    if args.include_dirs {
+        sources.extend(walk_dirs(base, args.recursive));
+        sources.sort();
+    }
+    Ok(sources)
+}
+
+fn load_undo_pairs(base: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    let log = base.join(RENAME_UNDO_FILE);
+    let text = fs::read_to_string(&log)
+        .map_err(|e| format!("No rename undo log at {}: {e}", log.display()))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("Invalid undo log: {e}"))?;
+    let arr = v
+        .get("pairs")
+        .and_then(|p| p.as_array())
+        .ok_or_else(|| "Undo log has no pairs".to_string())?;
+    let mut pairs = Vec::new();
+    for item in arr {
+        let from = item
+            .get("to")
+            .and_then(|x| x.as_str())
+            .ok_or_else(|| "Undo pair missing 'to'".to_string())?;
+        let to = item
+            .get("from")
+            .and_then(|x| x.as_str())
+            .ok_or_else(|| "Undo pair missing 'from'".to_string())?;
+        pairs.push((PathBuf::from(from), PathBuf::from(to)));
+    }
+    Ok(pairs)
+}
+
+fn write_undo_log(base: &Path, pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let payload = json!({
+        "pairs": pairs.iter().map(|(f, t)| json!({
+            "from": f.display().to_string(),
+            "to": t.display().to_string(),
+        })).collect::<Vec<_>>(),
+    });
+    let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+    fs::write(base.join(RENAME_UNDO_FILE), text)
+        .map_err(|e| format!("Failed to write rename undo log: {e}"))
+}
+
+fn depth_of(path: &Path) -> usize {
+    path.components().count()
+}
+
 /// Plan and optionally apply a multi-rename.
 pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
-    let (base, sources): (PathBuf, Vec<PathBuf>) = if !args.renames.is_empty() {
+    let now = Local::now();
+    let date = now.format("%Y%m%d").to_string();
+    let time = now.format("%H%M%S").to_string();
+
+    let (base, mut pairs): (PathBuf, Vec<(PathBuf, PathBuf)>) = if args.undo {
+        let base = require_path(&args.path, "path")?.to_path_buf();
+        (base.clone(), load_undo_pairs(&base)?)
+    } else if !args.renames.is_empty() {
         let base = args.path.clone().unwrap_or_else(|| PathBuf::from("."));
         (base.clone(), Vec::new())
     } else {
@@ -159,30 +446,16 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
         if !base.is_dir() {
             return Err(format!("Not a directory: {}", base.display()));
         }
-        let find = args
-            .find
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| "Missing 'find' (or pass explicit renames)".to_string())?;
-        let _ = find;
-        let files = if args.recursive {
-            walk_files(&base, true, false, true)
-        } else {
-            let mut v: Vec<PathBuf> = fs::read_dir(&base)
-                .map_err(|e| format!("Failed to read {}: {e}", base.display()))?
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.is_file() && !p.is_symlink())
-                .collect();
-            v.sort();
-            v
-        };
-        (base.clone(), files)
+        if !rule_is_active(args) {
+            return Err(
+                "Missing 'find' (or pass prefix, suffix, case, explicit renames, or undo)"
+                    .to_string(),
+            );
+        }
+        (base.clone(), Vec::new())
     };
 
-    // Build (from_path, to_path) pairs.
-    let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
-    if !args.renames.is_empty() {
+    if !args.undo && !args.renames.is_empty() {
         for r in &args.renames {
             let from = if Path::new(&r.from).is_absolute() {
                 PathBuf::from(&r.from)
@@ -206,7 +479,8 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
             }
             pairs.push((from, to));
         }
-    } else {
+    } else if !args.undo {
+        let sources = collect_rename_sources(&base, args)?;
         let mut ordinal = 0u64;
         for src in &sources {
             let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
@@ -217,7 +491,12 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
                     continue;
                 }
             }
-            let new_name = apply_rule(name, args, ordinal)?;
+            let parent_name = src
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            let new_name = apply_rule(name, parent_name, args, ordinal, &date, &time)?;
             ordinal += 1;
             if new_name == name {
                 continue;
@@ -235,6 +514,7 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
     if pairs.is_empty() {
         return Ok(json!({
             "dry_run": args.dry_run,
+            "undo": args.undo,
             "count": 0,
             "changed": 0,
             "conflicts": 0,
@@ -242,6 +522,9 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
             "plan": [],
         }));
     }
+
+    // Deepest first so a parent folder rename does not break child paths.
+    pairs.sort_by(|a, b| depth_of(&b.0).cmp(&depth_of(&a.0)).then(a.0.cmp(&b.0)));
 
     let source_set: BTreeSet<PathBuf> = pairs.iter().map(|(f, _)| f.clone()).collect();
     let mut target_seen: BTreeMap<String, usize> = BTreeMap::new();
@@ -278,6 +561,7 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
     if args.dry_run {
         return Ok(json!({
             "dry_run": true,
+            "undo": args.undo,
             "count": pairs.len(),
             "changed": pairs.iter().filter(|(f, t)| f != t).count(),
             "conflicts": conflict_count,
@@ -311,10 +595,17 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
             .map_err(|e| format!("Failed to complete rename to {}: {e}", to.display()))?;
         renamed += 1;
     }
+    if args.undo {
+        let _ = fs::remove_file(base.join(RENAME_UNDO_FILE));
+    } else {
+        write_undo_log(&base, &pairs)?;
+    }
     Ok(json!({
         "dry_run": false,
+        "undo": args.undo,
         "count": pairs.len(),
         "renamed": renamed,
+        "undo_log": base.join(RENAME_UNDO_FILE).display().to_string(),
         "plan": plan,
     }))
 }
@@ -659,7 +950,7 @@ pub fn split_op(args: &SplitArgs) -> Result<Value, String> {
     }
 }
 
-fn mtime_secs(meta: &fs::Metadata) -> u64 {
+pub(crate) fn mtime_secs(meta: &fs::Metadata) -> u64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -667,17 +958,121 @@ fn mtime_secs(meta: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-fn collect_tree(root: &Path) -> BTreeMap<String, fs::Metadata> {
+pub(crate) fn mtime_delta(a: u64, b: u64) -> u64 {
+    a.abs_diff(b)
+}
+
+pub(crate) fn newer_side(left_mtime: u64, right_mtime: u64, slack: u64) -> &'static str {
+    if mtime_delta(left_mtime, right_mtime) <= slack {
+        "same_time"
+    } else if left_mtime > right_mtime {
+        "newer_left"
+    } else {
+        "newer_right"
+    }
+}
+
+fn rel_matches(rel: &str, name: &str, pattern: &str) -> bool {
+    glob_match(pattern, name)
+        || glob_match(pattern, rel)
+        || glob_match(pattern, &rel.replace('\\', "/"))
+}
+
+fn keep_rel(rel: &str, include: Option<&str>, exclude: Option<&str>) -> bool {
+    let name = Path::new(rel)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(rel);
+    if name == RENAME_UNDO_FILE {
+        return false;
+    }
+    if let Some(ex) = exclude {
+        if !ex.is_empty() && rel_matches(rel, name, ex) {
+            return false;
+        }
+    }
+    if let Some(inc) = include {
+        if !inc.is_empty() && !rel_matches(rel, name, inc) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Collect files and directories under `root` (no symlink-dir follow).
+pub(crate) fn collect_tree_filtered(
+    root: &Path,
+    recursive: bool,
+    include: Option<&str>,
+    exclude: Option<&str>,
+) -> BTreeMap<String, TreeEntry> {
     let mut map = BTreeMap::new();
-    for f in walk_files(root, true, false, true) {
+    for f in walk_files(root, recursive, false, true) {
         let Ok(meta) = fs::metadata(&f) else {
             continue;
         };
         if let Ok(rel) = f.strip_prefix(root) {
-            map.insert(rel.display().to_string(), meta);
+            let key = rel.display().to_string();
+            if keep_rel(&key, include, exclude) {
+                map.insert(
+                    key,
+                    TreeEntry {
+                        meta,
+                        is_dir: false,
+                    },
+                );
+            }
+        }
+    }
+    for d in walk_dirs(root, recursive) {
+        let Ok(meta) = fs::metadata(&d) else {
+            continue;
+        };
+        if let Ok(rel) = d.strip_prefix(root) {
+            let key = rel.display().to_string();
+            if keep_rel(&key, include, exclude) {
+                map.insert(key, TreeEntry { meta, is_dir: true });
+            }
         }
     }
     map
+}
+
+pub(crate) fn normalize_compare_mode(mode: &str) -> Result<&'static str, String> {
+    match mode {
+        "" | "size" => Ok("size"),
+        "mtime" | "time" => Ok("mtime"),
+        "hash" | "sha256" => Ok("hash"),
+        other => Err(format!(
+            "Unknown compare mode '{other}' (size, mtime, hash)"
+        )),
+    }
+}
+
+pub(crate) fn entries_differ(
+    mode: &str,
+    left_root: &Path,
+    right_root: &Path,
+    rel: &str,
+    left: &TreeEntry,
+    right: &TreeEntry,
+    slack: u64,
+) -> bool {
+    if left.is_dir != right.is_dir {
+        return true;
+    }
+    if left.is_dir {
+        return false;
+    }
+    match mode {
+        "size" => left.meta.len() != right.meta.len(),
+        "mtime" => mtime_delta(mtime_secs(&left.meta), mtime_secs(&right.meta)) > slack,
+        _ => {
+            let lh = sha256_file(&left_root.join(rel)).ok().map(|(h, _)| h);
+            let rh = sha256_file(&right_root.join(rel)).ok().map(|(h, _)| h);
+            lh != rh
+        }
+    }
 }
 
 /// Compare two directory trees by file size, mtime or SHA-256 content hash.
@@ -690,50 +1085,48 @@ pub fn compare_trees(args: &CompareTreesArgs) -> Result<Value, String> {
     if !right.is_dir() {
         return Err(format!("Not a directory: {}", right.display()));
     }
-    let mode = match args.mode.as_str() {
-        "" | "size" => "size",
-        "mtime" | "time" => "mtime",
-        "hash" | "sha256" => "hash",
-        other => {
-            return Err(format!(
-                "Unknown compare mode '{other}' (size, mtime, hash)"
-            ))
-        }
-    };
+    let mode = normalize_compare_mode(&args.mode)?;
     let cap = if args.max_results == 0 {
         500
     } else {
         args.max_results
     };
-    let lmap = collect_tree(left);
-    let rmap = collect_tree(right);
+    let include = args.include.as_deref();
+    let exclude = args.exclude.as_deref();
+    let lmap = collect_tree_filtered(left, args.recursive, include, exclude);
+    let rmap = collect_tree_filtered(right, args.recursive, include, exclude);
     let mut only_left: Vec<String> = Vec::new();
     let mut only_right: Vec<String> = Vec::new();
     let mut different: Vec<Value> = Vec::new();
     let mut same = 0usize;
     let mut total_diff = 0usize;
-    for (rel, lmeta) in &lmap {
+    let mut newer_left = 0usize;
+    let mut newer_right = 0usize;
+    for (rel, lentry) in &lmap {
         match rmap.get(rel) {
             None => only_left.push(rel.clone()),
-            Some(rmeta) => {
-                let differs = match mode {
-                    "size" => lmeta.len() != rmeta.len(),
-                    "mtime" => mtime_secs(lmeta) != mtime_secs(rmeta),
-                    _ => {
-                        let lh = sha256_file(&left.join(rel)).ok().map(|(h, _)| h);
-                        let rh = sha256_file(&right.join(rel)).ok().map(|(h, _)| h);
-                        lh != rh
-                    }
-                };
+            Some(rentry) => {
+                let differs =
+                    entries_differ(mode, left, right, rel, lentry, rentry, args.slack_secs);
+                let lm = mtime_secs(&lentry.meta);
+                let rm = mtime_secs(&rentry.meta);
+                let side = newer_side(lm, rm, args.slack_secs);
                 if differs {
                     total_diff += 1;
+                    if side == "newer_left" {
+                        newer_left += 1;
+                    } else if side == "newer_right" {
+                        newer_right += 1;
+                    }
                     if different.len() < cap {
                         different.push(json!({
                             "path": rel,
-                            "left_size": lmeta.len(),
-                            "right_size": rmeta.len(),
-                            "left_mtime": mtime_secs(lmeta),
-                            "right_mtime": mtime_secs(rmeta),
+                            "is_dir": lentry.is_dir,
+                            "left_size": lentry.meta.len(),
+                            "right_size": rentry.meta.len(),
+                            "left_mtime": lm,
+                            "right_mtime": rm,
+                            "newer": side,
                         }));
                     }
                 } else {
@@ -747,6 +1140,8 @@ pub fn compare_trees(args: &CompareTreesArgs) -> Result<Value, String> {
             only_right.push(rel.clone());
         }
     }
+    let only_left_count = only_left.len();
+    let only_right_count = only_right.len();
     let truncate_list = |mut v: Vec<String>| -> (Vec<String>, bool) {
         let cut = v.len() > cap;
         v.truncate(cap);
@@ -758,12 +1153,20 @@ pub fn compare_trees(args: &CompareTreesArgs) -> Result<Value, String> {
         "left": left.display().to_string(),
         "right": right.display().to_string(),
         "mode": mode,
+        "recursive": args.recursive,
+        "slack_secs": args.slack_secs,
+        "include": args.include,
+        "exclude": args.exclude,
         "files_left": lmap.len(),
         "files_right": rmap.len(),
         "identical": same,
         "different_count": total_diff,
-        "only_in_left_count": ol.len(),
-        "only_in_right_count": or.len(),
+        "newer_left_count": newer_left,
+        "newer_right_count": newer_right,
+        "only_in_left_count": only_left_count,
+        "only_in_right_count": only_right_count,
+        "orphan_left": only_left_count,
+        "orphan_right": only_right_count,
         "truncated": ol_cut || or_cut || total_diff > different.len(),
         "only_in_left": ol,
         "only_in_right": or,
@@ -943,6 +1346,7 @@ mod tests {
             mode: "size".into(),
             recursive: true,
             max_results: 100,
+            ..Default::default()
         };
         let same = compare_trees(&base).unwrap_or_else(|_| json!({}));
         assert_eq!(same["different_count"], json!(0));
@@ -959,5 +1363,89 @@ mod tests {
         let hashed = compare_trees(&hash_args).unwrap_or_else(|_| json!({}));
         assert_eq!(hashed["different_count"], json!(1));
         assert_eq!(hashed["different"][0]["path"], json!("sub\\diff.txt"));
+        assert!(hashed["different"][0]["newer"].as_str().is_some());
+    }
+
+    #[test]
+    fn compare_trees_filter_and_slack() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let l = tmp.path().join("L");
+        let r = tmp.path().join("R");
+        assert!(fs::create_dir_all(&l).is_ok());
+        assert!(fs::create_dir_all(&r).is_ok());
+        assert!(fs::write(l.join("keep.txt"), b"aa").is_ok());
+        assert!(fs::write(r.join("keep.txt"), b"aa").is_ok());
+        assert!(fs::write(l.join("skip.log"), b"L").is_ok());
+        assert!(fs::write(r.join("skip.log"), b"RR").is_ok());
+        let filtered = CompareTreesArgs {
+            path: Some(l.clone()),
+            path2: Some(r.clone()),
+            include: Some("*.txt".into()),
+            ..Default::default()
+        };
+        let out = compare_trees(&filtered).unwrap_or_else(|_| json!({}));
+        assert_eq!(out["different_count"], json!(0));
+        assert_eq!(out["only_in_left_count"], json!(0));
+        assert_eq!(out["files_left"], json!(1));
+
+        let slack = CompareTreesArgs {
+            path: Some(l),
+            path2: Some(r),
+            mode: "mtime".into(),
+            slack_secs: 5,
+            include: Some("*.txt".into()),
+            ..Default::default()
+        };
+        let timed = compare_trees(&slack).unwrap_or_else(|_| json!({}));
+        assert_eq!(timed["different_count"], json!(0));
+    }
+
+    #[test]
+    fn multi_rename_prefix_folder_and_undo() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let dir = tmp.path().join("Album");
+        assert!(fs::create_dir_all(&dir).is_ok());
+        assert!(fs::write(dir.join("shot.jpg"), b"x").is_ok());
+        let args = RenameArgs {
+            path: Some(tmp.path().to_path_buf()),
+            prefix: Some("{parent}_".into()),
+            recursive: true,
+            include_dirs: false,
+            dry_run: false,
+            confirm: true,
+            ..Default::default()
+        };
+        let applied = multi_rename(&args).unwrap_or_else(|_| json!({}));
+        assert_eq!(applied["renamed"], json!(1));
+        assert!(tmp.path().join("Album").join("Album_shot.jpg").is_file());
+
+        let folder = RenameArgs {
+            path: Some(tmp.path().to_path_buf()),
+            find: Some("Album".into()),
+            replace: Some("Photos".into()),
+            include_dirs: true,
+            recursive: false,
+            dry_run: false,
+            confirm: true,
+            ..Default::default()
+        };
+        let renamed_dir = multi_rename(&folder).unwrap_or_else(|_| json!({}));
+        assert_eq!(renamed_dir["renamed"], json!(1));
+        assert!(tmp.path().join("Photos").is_dir());
+
+        let undo = RenameArgs {
+            path: Some(tmp.path().to_path_buf()),
+            undo: true,
+            dry_run: false,
+            confirm: true,
+            ..Default::default()
+        };
+        let undone = multi_rename(&undo).unwrap_or_else(|_| json!({}));
+        assert_eq!(undone["renamed"], json!(1));
+        assert!(tmp.path().join("Album").is_dir());
     }
 }

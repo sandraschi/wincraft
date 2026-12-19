@@ -272,6 +272,7 @@ fn fs_list_du_large_grep_dups_shapes() {
                 query: "wincraft".to_string(),
                 ext: None,
                 max_matches: 10,
+                regex: false,
             },
             &opts,
         ),
@@ -452,9 +453,9 @@ fn output_format_parse_and_extension_matrix() {
 // ---------- dispatch bus ----------
 
 #[test]
-fn tools_catalog_has_59_confirm_gated_mutations() {
+fn tools_catalog_has_60_confirm_gated_mutations() {
     let tools = tools_catalog();
-    assert_eq!(tools.len(), 59);
+    assert_eq!(tools.len(), 60);
     for t in &tools {
         if !t.read_only {
             assert!(

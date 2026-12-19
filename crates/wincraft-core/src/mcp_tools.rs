@@ -144,6 +144,7 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                 query,
                 ext: str_arg("ext"),
                 max_matches: u64_arg("max_matches", 100) as usize,
+                regex: bool_arg("regex", false),
             })
         }
         "win_fs_backup_write" | "fs_backup_write" => {
@@ -488,6 +489,11 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                     counter_start: u64_arg("counter_start", 0),
                     dry_run,
                     confirm: bool_arg("confirm", false),
+                    include_dirs: bool_arg("include_dirs", false),
+                    case: str_arg("case"),
+                    prefix: str_arg("prefix"),
+                    suffix: str_arg("suffix"),
+                    undo: bool_arg("undo", false),
                 },
             })
         }
@@ -558,6 +564,30 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                     mode: str_arg("mode").unwrap_or_else(|| "size".to_string()),
                     recursive: bool_arg("recursive", true),
                     max_results: u64_arg("max_results", 500) as usize,
+                    include: str_arg("include"),
+                    exclude: str_arg("exclude"),
+                    slack_secs: u64_arg("slack_secs", 0),
+                },
+            })
+        }
+        "win_fs_sync" | "fs_sync" | "sync_trees" => {
+            let dry_run = if let Some(apply) = args.get("apply").and_then(|v| v.as_bool()) {
+                !apply
+            } else {
+                bool_arg("dry_run", true)
+            };
+            Ok(Command::FsSync {
+                args: crate::syncops::SyncArgs {
+                    path: str_arg("path").map(PathBuf::from),
+                    path2: str_arg("path2").map(PathBuf::from),
+                    sync_mode: str_arg("sync_mode").unwrap_or_else(|| "update".to_string()),
+                    mode: str_arg("mode").unwrap_or_else(|| "mtime".to_string()),
+                    recursive: bool_arg("recursive", true),
+                    include: str_arg("include"),
+                    exclude: str_arg("exclude"),
+                    slack_secs: u64_arg("slack_secs", 0),
+                    dry_run,
+                    confirm: bool_arg("confirm", false),
                 },
             })
         }
@@ -697,7 +727,16 @@ pub fn tools_json() -> Vec<Value> {
                         "part_size_bytes": { "type": "integer", "description": "win_fs_split split: bytes per part (default 10 MB)" },
                         "length": { "type": "integer", "description": "win_fs_hex: bytes to dump (default 256, max 65536)" },
                         "find": { "type": "string", "description": "win_fs_hex: byte text to search for from offset; dump starts at the match (match_offset, null if not found)" },
-                        "mode": { "type": "string", "description": "win_fs_compare_trees: size | mtime | hash (default size)" },
+                        "mode": { "type": "string", "description": "win_fs_compare_trees / win_fs_sync: size | mtime | hash" },
+                        "include": { "type": "string", "description": "win_fs_compare_trees / win_fs_sync: glob include on names or relative paths" },
+                        "exclude": { "type": "string", "description": "win_fs_compare_trees / win_fs_sync: glob exclude" },
+                        "slack_secs": { "type": "integer", "description": "win_fs_compare_trees / win_fs_sync: mtime slack in seconds" },
+                        "sync_mode": { "type": "string", "description": "win_fs_sync: update | mirror | two_way (default update)" },
+                        "include_dirs": { "type": "boolean", "description": "win_fs_multi_rename: also rename directories" },
+                        "prefix": { "type": "string", "description": "win_fs_multi_rename: prefix (tokens {n} {date} {time} {parent})" },
+                        "suffix": { "type": "string", "description": "win_fs_multi_rename: suffix before the extension" },
+                        "case": { "type": "string", "description": "win_fs_multi_rename: lower | upper | title" },
+                        "undo": { "type": "boolean", "description": "win_fs_multi_rename: reverse the last rename from the undo sidecar" },
                         "archive": { "type": "string", "description": "Archive path for win_fs_archive_extract / win_fs_archive_list (alias path)" },
                         "entries": { "type": "array", "items": { "type": "string" }, "description": "win_fs_archive_extract: extract only these entry names (omit for all)" },
                         "destination": { "type": "string", "description": "Extraction directory (win_fs_archive_extract) or destination path (win_fs_compress, admin exports)" },
@@ -708,7 +747,7 @@ pub fn tools_json() -> Vec<Value> {
                         "patch": { "type": "object", "description": "win_json patch: RFC 7386 merge patch object" },
                         "compact": { "type": "boolean", "description": "win_json write/patch/format: emit compact JSON instead of pretty" },
                         "encoding": { "type": "string", "description": "win_fs_file: text encoding utf-8 (default), latin-1, cp1252, utf-16le, utf-16be" },
-                        "regex": { "type": "boolean", "description": "win_fs_file edit: old_string is a regex; win_fs_multi_rename / win_fs_search: regex mode" },
+                        "regex": { "type": "boolean", "description": "win_fs_file edit: old_string is a regex; win_fs_grep / win_fs_multi_rename / win_fs_search: regex mode" },
                         "counter_start": { "type": "integer", "description": "win_fs_multi_rename: first value for {n} counter tokens (default 1)" },
                         "host": { "type": "string", "description": "sys_query test_port: host name or IP" },
                         "timeout_ms": { "type": "integer", "description": "sys_query test_port: connect timeout in milliseconds (default 2000)" },
