@@ -260,6 +260,10 @@
     {
       "name": "win_accounts",
       "description": "Local users and groups via net.exe: list_users, list_groups, group_members, add_user, remove_user, set_password, manage_group (add/remove). Mutating ops require confirm=true."
+    },
+    {
+      "name": "win_fs_archive_list",
+      "description": "List archive entries: ZIP natively (names, sizes, compression); RAR/7z/tar via 7z.exe -slt when installed else tar.exe -tf (names only)."
     }
   ]
 }

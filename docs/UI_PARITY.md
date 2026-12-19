@@ -10,18 +10,18 @@ Every page in `wincraft-app` calls `wincraft_core::dispatch` in-process (verifie
 | L3 Page | Core `Command` Dispatched | Dataset Slug(s) |
 |---|---|---|
 | **1. Host & Disks** | `Command::Status`, `Command::DiskList`, `Command::EnvAudit` | `disks`, `status` |
-| **2. Processes & Ports** | `Command::ProcList`, `Command::PortMap` | `ports`, `processes` |
-| **3. CPU Audit & Thermals** | `Command::CpuAudit`, `Command::ThermalStatus` | `thermal`, `audit` |
-| **4. RAM Weeder** | `Command::WeederScan`, `Command::WeederReap` | `weeder` |
-| **5. High-Speed FileOps** | `Command::FsList` (with `nlink`/`is_symlink`/`link_target`), `FsDu`, `FsDups`, `FsLarge`, `FsGrep`; all `win_fs_*` and FAR ops via Ctrl+K palette forms | `fileops` |
-| **6. Who Locks This File?** | `Command::LockInspect` (Win32 Restart Manager `rstrtmgr.dll`) | `locks` |
-| **7. Services & NSSM** | `Command::SvcList`, `Command::SvcControl` | `services` |
-| **8. Startup & Registry** | `Command::StartupList`, `Command::RegRead`, `Command::EventTail` | `registry`, `startup`, `events` |
-| **9. Doctor, Tools & Brochure** | `Command::Doctor`, `Command::Tools` (45-tool catalog), brochure openers | `tools` |
-| **10. MFT Cushion Treemap** | `Command::MftSearch`, `Command::DiskUsageMft`, `Command::TreemapHtml` + wiztree scan | (treemap UI) |
-| **11. Shell Console** | `Command::ShellPowershell`, `Command::ShellCmd` (Run locked until Confirm is armed) | `shell` |
-| **12. Settings** (Edit > Preferences target) | Read-Only / Confirm toggles, default view mode, folders, treemap drive, LLM/MCP facts, welcome preference | - |
-| **13. FAR Commander** | `Command::FsDir` (`fs_list` with `nlink`/`link_target`), `Command::FsLink` (create_link dialog), `Command::FsGetAttributes`/`FsSetAttributes`, `Command::FsGetDates`/`FsSetDates`, `Command::FsMultiRename` (dry_run preview + apply), `Command::FsSplit` (split/combine panel), `Command::FsHex`, `Command::FsCompareTrees` + `Command::FsFile copy_file` sync | panes (tabs, sortable columns, marks) + dialogs |
-| **14. Editor & Viewer** | `Command::FsFile` read_file / write_file / undo_edit | line-number viewer, editor, find/replace |
-
+| **2. Processes** | `Command::ProcList`, `Command::FsFile` copy via pin panel | `processes` |
+| **3. Ports** | `Command::PortMap` | `ports` |
+| **4. CPU Audit & Thermals** | `Command::CpuAudit`, `Command::ThermalStatus` | `thermal`, `audit` |
+| **5. RAM Weeder** | `Command::WeederScan`, `Command::WeederReap` | `weeder` |
+| **6. High-Speed FileOps** | `Command::FsList` (with `nlink`/`is_symlink`/`link_target`), `FsDu`, `FsDups`, `FsLarge`, `FsGrep`; all `win_fs_*` and FAR ops via Ctrl+K palette forms | `fileops` |
+| **7. Who Locks This File?** | `Command::LockInspect` (Win32 Restart Manager `rstrtmgr.dll`) | `locks` |
+| **8. Services & NSSM** | `Command::SvcList`, `Command::SvcControl` | `services` |
+| **9. Startup & Registry** | `Command::StartupList`, `Command::RegRead`, `Command::EventTail` | `registry`, `startup`, `events` |
+| **10. Doctor, Tools & Brochure** | `Command::Doctor`, `Command::Tools` (59-tool catalog), brochure openers | `tools` |
+| **11. MFT Cushion Treemap** | `Command::MftSearch`, `Command::DiskUsageMft`, `Command::TreemapHtml` + wiztree scan | (treemap UI) |
+| **12. Shell Console** | `Command::ShellPowershell`, `Command::ShellCmd` (Run locked until Confirm is armed) | `shell` |
+| **13. Settings** (Edit > Preferences target) | Read-Only / Confirm toggles, default view mode, folders, treemap drive, LLM/MCP facts, welcome preference | - |
+| **14. FAR Commander** | `Command::FsDir` (`fs_list` with `nlink`/`link_target`), `Command::FsLink` (create_link + delete not in UI), `Command::FsGetAttributes`/`FsSetAttributes`, `Command::FsGetDates`/`FsSetDates`, `Command::FsMultiRename` (regex + `{n}` counters, dry_run preview + apply), `Command::FsSplit` (split/combine with manifest verification), `Command::FsHex` (offset/length/find), `Command::FsCompareTrees` + `Command::FsFile copy_file` (sync + queue), `Command::FsArchiveList` / `FsArchiveExtract` / `FsArchiveExtractEntries`, `Command::ShellPowershell` (command line dock) | panes (tabs, sortable columns, marks, quick filters, view presets, rules, pins) + dialogs; state in `commander.json` |
+| **15. Editor & Viewer** | `Command::FsFile` read_file / write_file / edit_file regex / undo_edit with encoding option | line-number syntax-coloured viewer, Hex mode, editor with find/replace, edit-history undo |
 First-run welcome overlay (`welcome.rs`, 3 starter actions) appears on view 1 until dismissed or the startup preference is turned off.
