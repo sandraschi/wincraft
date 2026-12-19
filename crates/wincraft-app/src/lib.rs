@@ -492,6 +492,10 @@ pub const COVERAGE: &[(&str, &str)] = &[
         "FAR Commander page compare folders with copy sync",
     ),
     (
+        "win_fs_sync",
+        "FAR Commander page folder sync (update / mirror / two-way, dry-run then Apply)",
+    ),
+    (
         "win_fs_archive_extract",
         "Ctrl+K command palette form (confirm gate); FileOps archive inspect/create on the page",
     ),
@@ -586,6 +590,10 @@ pub struct WinCraftApp {
     cmd_rename_find: String,
     cmd_rename_replace: String,
     cmd_rename_filter: String,
+    cmd_rename_prefix: String,
+    cmd_rename_suffix: String,
+    cmd_rename_case: String,
+    cmd_rename_dirs: bool,
     cmd_rename_plan: Option<Value>,
     cmd_hex_path: String,
     cmd_hex_offset: String,
@@ -597,6 +605,11 @@ pub struct WinCraftApp {
     cmd_cmp_left: String,
     cmd_cmp_right: String,
     cmd_cmp_mode: String,
+    cmd_cmp_include: String,
+    cmd_cmp_exclude: String,
+    cmd_cmp_slack: String,
+    cmd_sync_mode: String,
+    cmd_sync_plan: Option<Value>,
     cmd_highlight_links: bool,
     cmd_loaded: bool,
     cmd_left_tabs: Vec<String>,
@@ -675,6 +688,7 @@ pub struct WinCraftApp {
     min_cpu_pct: f64,
     target_path: String,
     grep_query: String,
+    grep_regex: bool,
     lock_path: String,
     svc_filter: String,
     reg_key: String,
@@ -737,6 +751,10 @@ impl Default for WinCraftApp {
             cmd_rename_find: String::new(),
             cmd_rename_replace: String::new(),
             cmd_rename_filter: String::new(),
+            cmd_rename_prefix: String::new(),
+            cmd_rename_suffix: String::new(),
+            cmd_rename_case: String::new(),
+            cmd_rename_dirs: false,
             cmd_rename_plan: None,
             cmd_hex_path: String::new(),
             cmd_hex_offset: "0".to_string(),
@@ -748,6 +766,11 @@ impl Default for WinCraftApp {
             cmd_cmp_left: start_dir.clone(),
             cmd_cmp_right: String::new(),
             cmd_cmp_mode: "size".to_string(),
+            cmd_cmp_include: String::new(),
+            cmd_cmp_exclude: String::new(),
+            cmd_cmp_slack: "0".to_string(),
+            cmd_sync_mode: "update".to_string(),
+            cmd_sync_plan: None,
             cmd_highlight_links: true,
             cmd_loaded: false,
             cmd_left_tabs: vec![start_dir.clone()],
@@ -839,6 +862,7 @@ impl Default for WinCraftApp {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
             grep_query: "WinCraft".to_string(),
+            grep_regex: false,
             lock_path: std::env::current_dir()
                 .map(|p| p.join("Cargo.toml").display().to_string())
                 .unwrap_or_default(),
@@ -3841,10 +3865,30 @@ impl WinCraftApp {
                     self.cmd_rename_dir = self.cmd_left.clone();
                 }
                 ui.checkbox(&mut self.cmd_rename_regex, "regex");
+                ui.checkbox(
+                    &mut self.cmd_rename_dirs,
+                    if de { "Ordner" } else { "folders" },
+                );
                 ui.label("counter:");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.cmd_rename_counter).desired_width(50.0),
                 );
+            });
+            ui.horizontal(|ui| {
+                ui.label(if de { "Praefix:" } else { "Prefix:" });
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_rename_prefix).desired_width(90.0));
+                ui.label("Suffix:");
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_rename_suffix).desired_width(90.0));
+                ui.label("case:");
+                for c in ["", "lower", "upper", "title"] {
+                    let label = if c.is_empty() { "none" } else { c };
+                    if ui
+                        .selectable_label(self.cmd_rename_case == c, label)
+                        .clicked()
+                    {
+                        self.cmd_rename_case = c.to_string();
+                    }
+                }
             });
             ui.horizontal(|ui| {
                 ui.label(if de { "Suchen:" } else { "Find:" });
@@ -3871,6 +3915,12 @@ impl WinCraftApp {
                         }),
                     )
                     .clicked();
+                let undo = ui
+                    .add_enabled(
+                        armed,
+                        egui::Button::new(if de { "Undo" } else { "Undo last" }),
+                    )
+                    .clicked();
                 if !armed {
                     ui.label(
                         RichText::new(if de {
@@ -3880,6 +3930,31 @@ impl WinCraftApp {
                         })
                         .weak(),
                     );
+                }
+                if undo {
+                    let cmd = Command::FsMultiRename {
+                        args: wincraft_core::farops::RenameArgs {
+                            path: Some(PathBuf::from(self.cmd_rename_dir.trim())),
+                            undo: true,
+                            dry_run: false,
+                            confirm: armed,
+                            ..Default::default()
+                        },
+                    };
+                    match self.exec(&cmd) {
+                        Ok(v) => {
+                            self.cmd_msg = format!(
+                                "undo renamed: {}",
+                                v.get("renamed").and_then(|x| x.as_u64()).unwrap_or(0)
+                            );
+                            self.commander_load(true);
+                            self.commander_load(false);
+                            self.cmd_rename_plan = None;
+                        }
+                        Err(e) => {
+                            self.cmd_msg = format!("undo failed: {e}");
+                        }
+                    }
                 }
                 if preview || apply {
                     let filter = self.cmd_rename_filter.trim().to_string();
@@ -3894,7 +3969,7 @@ impl WinCraftApp {
                             } else {
                                 Some(filter)
                             },
-                            recursive: false,
+                            recursive: self.cmd_rename_dirs,
                             case_sensitive: false,
                             regex: self.cmd_rename_regex,
                             counter_start: self
@@ -3902,6 +3977,23 @@ impl WinCraftApp {
                                 .trim()
                                 .parse::<u64>()
                                 .unwrap_or(0),
+                            include_dirs: self.cmd_rename_dirs,
+                            case: if self.cmd_rename_case.trim().is_empty() {
+                                None
+                            } else {
+                                Some(self.cmd_rename_case.clone())
+                            },
+                            prefix: if self.cmd_rename_prefix.trim().is_empty() {
+                                None
+                            } else {
+                                Some(self.cmd_rename_prefix.clone())
+                            },
+                            suffix: if self.cmd_rename_suffix.trim().is_empty() {
+                                None
+                            } else {
+                                Some(self.cmd_rename_suffix.clone())
+                            },
+                            undo: false,
                             dry_run: !apply,
                             confirm: armed,
                         },
@@ -4203,6 +4295,12 @@ impl WinCraftApp {
                         self.cmd_cmp_mode = m.to_string();
                     }
                 }
+                ui.label("include:");
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_cmp_include).desired_width(80.0));
+                ui.label("exclude:");
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_cmp_exclude).desired_width(80.0));
+                ui.label("slack:");
+                ui.add(egui::TextEdit::singleline(&mut self.cmd_cmp_slack).desired_width(40.0));
                 if ui
                     .button(if de { "Vergleichen" } else { "Compare" })
                     .clicked()
@@ -4245,6 +4343,7 @@ impl WinCraftApp {
                         .and_then(|x| x.as_u64())
                         .unwrap_or(0),
                 ));
+                let armed = self.arm_confirm;
                 ui.horizontal(|ui| {
                     if ui
                         .button(if de {
@@ -4266,8 +4365,41 @@ impl WinCraftApp {
                     {
                         self.queue_from_compare(false);
                     }
+                    ui.label("sync:");
+                    for m in ["update", "mirror", "two_way"] {
+                        if ui.selectable_label(self.cmd_sync_mode == m, m).clicked() {
+                            self.cmd_sync_mode = m.to_string();
+                        }
+                    }
+                    if ui
+                        .button(if de { "Sync-Vorschau" } else { "Preview sync" })
+                        .clicked()
+                    {
+                        self.cmd_do_sync(false);
+                    }
+                    let sync_apply = ui
+                        .add_enabled(
+                            armed,
+                            egui::Button::new(if de { "Sync anwenden" } else { "Apply sync" }),
+                        )
+                        .clicked();
+                    if sync_apply {
+                        self.cmd_do_sync(true);
+                    }
                 });
-                let armed = self.arm_confirm;
+                if let Some(plan) = self.cmd_sync_plan.clone() {
+                    ui.label(format!(
+                        "sync {}: copies {}, deletes {}, skips {}",
+                        plan.get("sync_mode")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("?"),
+                        plan.get("copy_count").and_then(|x| x.as_u64()).unwrap_or(0),
+                        plan.get("delete_count")
+                            .and_then(|x| x.as_u64())
+                            .unwrap_or(0),
+                        plan.get("skip_count").and_then(|x| x.as_u64()).unwrap_or(0),
+                    ));
+                }
                 let mut pending: Option<(String, String, String)> = None;
                 egui::ScrollArea::vertical()
                     .id_salt("cmd_cmp_rows")
@@ -4368,6 +4500,17 @@ impl WinCraftApp {
                 mode: self.cmd_cmp_mode.clone(),
                 recursive: true,
                 max_results: 200,
+                include: if self.cmd_cmp_include.trim().is_empty() {
+                    None
+                } else {
+                    Some(self.cmd_cmp_include.clone())
+                },
+                exclude: if self.cmd_cmp_exclude.trim().is_empty() {
+                    None
+                } else {
+                    Some(self.cmd_cmp_exclude.clone())
+                },
+                slack_secs: self.cmd_cmp_slack.trim().parse::<u64>().unwrap_or(0),
             },
         };
         match self.exec(&cmd) {
@@ -4377,6 +4520,46 @@ impl WinCraftApp {
             Err(e) => {
                 self.cmd_cmp_result = None;
                 self.cmd_msg = format!("compare failed: {e}");
+            }
+        }
+    }
+
+    fn cmd_do_sync(&mut self, apply: bool) {
+        let cmd = Command::FsSync {
+            args: wincraft_core::syncops::SyncArgs {
+                path: Some(PathBuf::from(self.cmd_cmp_left.trim())),
+                path2: Some(PathBuf::from(self.cmd_cmp_right.trim())),
+                sync_mode: self.cmd_sync_mode.clone(),
+                mode: self.cmd_cmp_mode.clone(),
+                recursive: true,
+                include: if self.cmd_cmp_include.trim().is_empty() {
+                    None
+                } else {
+                    Some(self.cmd_cmp_include.clone())
+                },
+                exclude: if self.cmd_cmp_exclude.trim().is_empty() {
+                    None
+                } else {
+                    Some(self.cmd_cmp_exclude.clone())
+                },
+                slack_secs: self.cmd_cmp_slack.trim().parse::<u64>().unwrap_or(0),
+                dry_run: !apply,
+                confirm: self.arm_confirm,
+            },
+        };
+        match self.exec(&cmd) {
+            Ok(v) => {
+                self.cmd_sync_plan = Some(v);
+                if apply {
+                    self.cmd_do_compare();
+                    self.commander_load(true);
+                    self.commander_load(false);
+                    self.cmd_msg = "sync applied".to_string();
+                }
+            }
+            Err(e) => {
+                self.cmd_sync_plan = None;
+                self.cmd_msg = format!("sync failed: {e}");
             }
         }
     }
@@ -5312,14 +5495,17 @@ impl WinCraftApp {
                     }
                     ui.label("Grep:");
                     ui.text_edit_singleline(&mut self.grep_query);
+                    ui.checkbox(&mut self.grep_regex, "Regex");
                     if ui.button("🔍 Search Text").clicked() {
                         let q = self.grep_query.clone();
+                        let regex = self.grep_regex;
                         self.fileops_json = self
                             .exec(&Command::FsGrep {
                                 path: p,
                                 query: q,
                                 ext: None,
                                 max_matches: 200,
+                                regex,
                             })
                             .ok();
                     }

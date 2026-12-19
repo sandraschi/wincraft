@@ -157,6 +157,8 @@ enum Verb {
         ext: Option<String>,
         #[arg(long, default_value_t = 100)]
         max_matches: usize,
+        #[arg(long)]
+        regex: bool,
     },
     /// Write file with mandatory timestamped .bak backup
     FsBackupWrite {
@@ -452,6 +454,16 @@ enum Verb {
         #[arg(long, default_value_t = 0)]
         counter_start: u64,
         #[arg(long)]
+        include_dirs: bool,
+        #[arg(long)]
+        prefix: Option<String>,
+        #[arg(long)]
+        suffix: Option<String>,
+        #[arg(long)]
+        case: Option<String>,
+        #[arg(long)]
+        undo: bool,
+        #[arg(long)]
         apply: bool,
         #[arg(long)]
         confirm: bool,
@@ -510,6 +522,37 @@ enum Verb {
         mode: String,
         #[arg(long, default_value_t = 500)]
         max_results: usize,
+        #[arg(long)]
+        include: Option<String>,
+        #[arg(long)]
+        exclude: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        slack_secs: u64,
+        #[arg(long)]
+        no_recursive: bool,
+    },
+    /// Sync two folders (update | mirror | two_way); preview unless --apply
+    Sync {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        path2: PathBuf,
+        #[arg(long, default_value = "update")]
+        sync_mode: String,
+        #[arg(long, default_value = "mtime")]
+        mode: String,
+        #[arg(long)]
+        include: Option<String>,
+        #[arg(long)]
+        exclude: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        slack_secs: u64,
+        #[arg(long)]
+        no_recursive: bool,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long)]
+        confirm: bool,
     },
     /// Compress or decompress a path (zip | tar | gztar)
     Compress {
@@ -683,11 +726,13 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             query,
             ext,
             max_matches,
+            regex,
         } => Some(Command::FsGrep {
             path,
             query,
             ext,
             max_matches,
+            regex,
         }),
         Verb::FsBackupWrite {
             path,
@@ -958,6 +1003,11 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             case_sensitive,
             regex,
             counter_start,
+            include_dirs,
+            prefix,
+            suffix,
+            case,
+            undo,
             apply,
             confirm,
         } => {
@@ -982,6 +1032,11 @@ fn verb_to_command(v: Verb) -> Option<Command> {
                     case_sensitive,
                     regex,
                     counter_start,
+                    include_dirs,
+                    case,
+                    prefix,
+                    suffix,
+                    undo,
                     dry_run: !apply,
                     confirm,
                 },
@@ -1047,13 +1102,45 @@ fn verb_to_command(v: Verb) -> Option<Command> {
             path2,
             mode,
             max_results,
+            include,
+            exclude,
+            slack_secs,
+            no_recursive,
         } => Some(Command::FsCompareTrees {
             args: wincraft_core::farops::CompareTreesArgs {
                 path: Some(path),
                 path2: Some(path2),
                 mode,
-                recursive: true,
+                recursive: !no_recursive,
                 max_results,
+                include,
+                exclude,
+                slack_secs,
+            },
+        }),
+        Verb::Sync {
+            path,
+            path2,
+            sync_mode,
+            mode,
+            include,
+            exclude,
+            slack_secs,
+            no_recursive,
+            apply,
+            confirm,
+        } => Some(Command::FsSync {
+            args: wincraft_core::syncops::SyncArgs {
+                path: Some(path),
+                path2: Some(path2),
+                sync_mode,
+                mode,
+                recursive: !no_recursive,
+                include,
+                exclude,
+                slack_secs,
+                dry_run: !apply,
+                confirm,
             },
         }),
         Verb::Compress {
@@ -1529,7 +1616,7 @@ mod tests {
             .map(|a| a.len())
             .unwrap_or(0);
         assert_eq!(count, wincraft_core::tools_catalog().len());
-        assert_eq!(count, 59);
+        assert_eq!(count, 60);
     }
 
     #[test]
