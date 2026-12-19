@@ -207,7 +207,11 @@
     },
     {
       "name": "win_fs_compare_trees",
-      "description": "Compare two directory trees by size, mtime or SHA-256 content hash: only_in_left, only_in_right, different, identical counts (FAR folder compare backend)."
+      "description": "Compare two directory trees by size, mtime or SHA-256: orphans, different with newer_left/newer_right, identical; include/exclude globs and mtime slack."
+    },
+    {
+      "name": "win_fs_sync",
+      "description": "Sync two folders: update, mirror (deletions listed first), or two_way. dry_run defaults true; applying requires confirm=true and writes a .bak before overwrite/delete."
     },
     {
       "name": "win_fs_archive_extract",
