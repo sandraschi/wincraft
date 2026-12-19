@@ -8,8 +8,8 @@ the CLI, the MCP server and the desktop window all route through `wincraft_core:
 | Crate | Layer | Owns |
 |---|---|---|
 | `crates/wincraft-core` | L1 | `Command` enum, `dispatch(cmd, opts)`, `ExecOptions` (read-only, confirmation, confinement root), tool catalog (`tools_catalog`, `mcp_tools::tools_json`, `mcp_tools::parse_mcp_tool_call`), tabular export engine (`export.rs`), and the domain modules below. No egui, no clap, no ports. |
-| `crates/wincraft-mcp` | L2 | `wincraft` binary: clap CLI (a verb per tool, generic `file`/`dir`/`search`/`link --op` portmanteau verbs, Cards/List/JSON/CSV/MD/TXT, filter/sort/page/export) and `wincraft mcp` stdio JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `resources/list`; 59 tools). |
-| `crates/wincraft-app` | L3 | `wincraft-app` binary + `wincraft_app` library: the desktop window on `craft_biz_ui::app::Shell` (`impl SuiteApp for WinCraftApp`), the 15 workspace pages, welcome overlay (`welcome.rs`), and the `COVERAGE` table mapping all 59 MCP tools to window places. |
+| `crates/wincraft-mcp` | L2 | `wincraft` binary: clap CLI (a verb per tool, generic `file`/`dir`/`search`/`link --op` portmanteau verbs, Cards/List/JSON/CSV/MD/TXT, filter/sort/page/export) and `wincraft mcp` stdio JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `resources/list`; 60 tools). |
+| `crates/wincraft-app` | L3 | `wincraft-app` binary + `wincraft_app` library: the desktop window on `craft_biz_ui::app::Shell` (`impl SuiteApp for WinCraftApp`), the 15 workspace pages, welcome overlay (`welcome.rs`), and the `COVERAGE` table mapping all 60 MCP tools to window places. |
 | `crates/cushion-treemap` | lib | Squarified hierarchical cushion treemap layout engine, shared with the MFT treemap page. |
 
 ## Core modules (`wincraft-core/src`)
@@ -23,7 +23,8 @@ the CLI, the MCP server and the desktop window all route through `wincraft_core:
 - `dirapi.rs` -- `dir_ops` port: list_directory (delegates `fs_list`), create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory; shared `walk_files` and case-insensitive `glob_match`.
 - `searchapi.rs` -- `search_ops` port: count_pattern, search_files (filename glob), compare_files (LCS unified diff), extract_log_lines (levels + ISO time bounds), find_todos, find_symbols (declaration scanner), validate_json, analyze_project.
 - `links.rs` -- FAR-derived links: create_link (hard via `fs::hard_link`, symlink via `std::os::windows::fs::symlink_*`, junction via `mklink /J`), read_link, delete_link (removes the link only; never real files), link_info (`nlink`, `link_target`, kind), find_hardlinked (Win32 `GetFileInformationByHandle`: volume serial + file index + nNumberOfLinks).
-- `farops.rs` -- FAR-derived ops: multi_rename (rule or explicit pairs, dry_run preview, two-phase staging for swaps, conflict refusal), hex_dump (up to 4096 bytes), split/combine (`<name>.partNNN`, atomic combine), compare_trees (size / mtime / SHA-256).
+- `farops.rs` -- FAR-derived ops: multi_rename (rule or explicit pairs, prefix/suffix/case/folders, `{date}`/`{time}`/`{parent}` tokens, dry_run preview, undo sidecar, two-phase staging for swaps, conflict refusal), hex_dump, split/combine (`<name>.partNNN`, atomic combine), compare_trees (size / mtime / SHA-256, include/exclude, slack, newer/older/orphan).
+- `syncops.rs` -- `win_fs_sync`: update / mirror / two_way plans from the same tree walk; dry-run default; apply copies with `.bak` and lists mirror deletions first.
 - `fileops.rs` `FileEntry` carries `nlink`, `is_symlink` and `link_target` alongside name/size/date. Archive extract/compress live here too (`fs_archive_extract`, `fs_compress`).
 - `jsonops.rs` -- JSON utilities (`win_json`): read/validate/format/write, RFC 7386 merge patch, extract JSON from text.
 - `winadmin.rs` -- winops parity: `sys_query` (CIM/WMI, performance, health, test_port), `proc_mgmt` (info, resources, kill via weeder allowlist), `env_vars`, `firewall` + diag, `acl` (icacls), `task_admin` (schtasks), `reg_admin` (list/delete/export/import), `event_admin` (Get-WinEvent/wevtutil), `apps` (uninstall keys), `accounts` (net.exe). One `Command::WinAdmin { area, args }` variant with `is_mutating(area, op)` gating.
@@ -61,7 +62,7 @@ tool schema, shared chat dock, Ctrl+wheel zoom and `ui.json` persistence.
 
 The app supplies, through `SuiteApp`:
 
-- `tools()` -> `wincraft_core::mcp_tools::tools_json()` (59 tools).
+- `tools()` -> `wincraft_core::mcp_tools::tools_json()` (60 tools).
 - `call(tool, args)` -> `parse_mcp_tool_call` -> `dispatch` (same path as CLI and MCP).
 - `nav()` -> the 15 pages: Host & Disks, Processes, Ports, CPU Audit & Thermals, RAM Weeder,
   High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry,

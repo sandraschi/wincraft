@@ -15,7 +15,7 @@ The window runs on the shared `craft-biz-ui` suite shell (`SuiteApp`): nav rail 
 7. **Who Locks This File?** - Native `rstrtmgr.dll` Restart Manager handle inspection.
 8. **Services & NSSM** - NSSM-safe Windows service controller and scheduled tasks.
 9. **Startup & Registry** - HKCU registry inspector/editor (with auto `.reg` snapshots), startup autoruns and Windows event log tail.
-10. **Doctor, Tools & Brochure** - Environment doctor, 59-tool catalog, brochure launcher.
+10. **Doctor, Tools & Brochure** - Environment doctor, 60-tool catalog, brochure launcher.
 11. **MFT Cushion Treemap** - Sub-second WizTree NTFS `$MFT` scanner, hierarchical cushion treemap with breadcrumb drill-down, interactive D3 browser export, and in-app **Relaunch as Admin** elevation.
 12. **Shell Console** - PowerShell or cmd.exe command runner through `win_shell_*`: working dir, timeout, Run locked until the Confirm gate is armed, stdout/stderr/exit-code/timeout output pane.
 13. **Settings** (Edit > Preferences target) - Read-Only and Confirm toggles, default view mode, export/brochure folders, treemap drive, LLM/MCP facts, welcome startup preference.

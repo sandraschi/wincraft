@@ -72,11 +72,14 @@ cargo run -p wincraft-mcp --bin wincraft -- link --op find_hardlinked --path . -
 cargo run -p wincraft-mcp --bin wincraft -- rename --path . --recursive --find ".txt" --replace ".log"          # preview
 cargo run -p wincraft-mcp --bin wincraft -- rename --path . --recursive --find ".txt" --replace ".log" --apply --confirm
 cargo run -p wincraft-mcp --bin wincraft -- hex --path Cargo.toml --offset 0 --length 64
-cargo run -p wincraft-mcp --bin wincraft -- compare-trees --path old --path2 new --mode hash
+cargo run -p wincraft-mcp --bin wincraft -- compare-trees --path old --path2 new --mode hash --include *.txt --slack-secs 2
+cargo run -p wincraft-mcp --bin wincraft -- sync --path old --path2 new --sync-mode update
+cargo run -p wincraft-mcp --bin wincraft -- sync --path old --path2 new --sync-mode mirror --apply --confirm
+cargo run -p wincraft-mcp --bin wincraft -- rename --path . --prefix "{date}_" --include-dirs
 ```
 
 ### Model Context Protocol (MCP) Server
-WinCraft exposes 59 native tools over `stdio` for agent integration:
+WinCraft exposes 60 native tools over `stdio` for agent integration:
 ```powershell
 cargo run -p wincraft-mcp --bin wincraft -- mcp
 ```
