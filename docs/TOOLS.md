@@ -1,4 +1,4 @@
-# WinCraft — Tools Reference (58 Tools)
+# WinCraft — Tools Reference (59 Tools)
 
 Every tool is available over stdio MCP (`win_<name>` or `win.<name>`) and via the `wincraft` CLI (`wincraft <kebab-verb>`).
 
