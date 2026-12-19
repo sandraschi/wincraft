@@ -959,6 +959,135 @@ fn find_tar() -> Option<PathBuf> {
     None
 }
 
+/// List archive entries: ZIP natively, RAR/7z/tar via `7z l -slt` when
+/// installed else `tar -tf` (names only). Read-only.
+pub fn fs_archive_list(archive_path: &Path) -> Result<serde_json::Value, String> {
+    if !archive_path.is_file() {
+        return Err(format!("Archive not found: {}", archive_path.display()));
+    }
+    let ext = archive_path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if ext == "zip" {
+        let file = File::open(archive_path)
+            .map_err(|e| format!("Failed to open {}: {e}", archive_path.display()))?;
+        let mut zip = zip::ZipArchive::new(file)
+            .map_err(|e| format!("Invalid zip archive {}: {e}", archive_path.display()))?;
+        let mut entries: Vec<serde_json::Value> = Vec::new();
+        let mut total = 0u64;
+        for i in 0..zip.len() {
+            let Ok(e) = zip.by_index(i) else {
+                continue;
+            };
+            total += e.size();
+            if entries.len() < 1000 {
+                entries.push(serde_json::json!({
+                    "name": e.name(),
+                    "size_bytes": e.size(),
+                    "compressed_bytes": e.compressed_size(),
+                    "is_dir": e.is_dir(),
+                }));
+            }
+        }
+        return Ok(serde_json::json!({
+            "archive": archive_path.display().to_string(),
+            "format": "zip",
+            "tool": "zip (native)",
+            "entry_count": zip.len(),
+            "total_uncompressed_bytes": total,
+            "entries": entries,
+        }));
+    }
+    let mut errors: Vec<String> = Vec::new();
+    if let Some(seven) = find_7z() {
+        match std::process::Command::new(&seven)
+            .args(["l", "-slt"])
+            .arg(archive_path)
+            .output()
+        {
+            Ok(o) if o.status.success() => {
+                let text = String::from_utf8_lossy(&o.stdout);
+                let mut entries: Vec<serde_json::Value> = Vec::new();
+                let mut cur_path: Option<String> = None;
+                let mut cur_size: u64 = 0;
+                let mut cur_folder = false;
+                let mut flush = |p: &mut Option<String>, s: &mut u64, f: &mut bool| {
+                    if let Some(name) = p.take() {
+                        entries.push(serde_json::json!({
+                            "name": name,
+                            "size_bytes": *s,
+                            "is_dir": *f,
+                        }));
+                    }
+                    *s = 0;
+                    *f = false;
+                };
+                for line in text.lines() {
+                    if let Some(rest) = line.strip_prefix("Path = ") {
+                        flush(&mut cur_path, &mut cur_size, &mut cur_folder);
+                        cur_path = Some(rest.trim().to_string());
+                    } else if let Some(rest) = line.strip_prefix("Size = ") {
+                        cur_size = rest.trim().parse::<u64>().unwrap_or(0);
+                    } else if let Some(rest) = line.strip_prefix("Folder = ") {
+                        cur_folder = rest.trim() == "+";
+                    }
+                }
+                flush(&mut cur_path, &mut cur_size, &mut cur_folder);
+                // 7z lists the archive itself as the first Path; drop it if it matches.
+                let arch_str = archive_path.display().to_string();
+                if entries.first().and_then(|e| e["name"].as_str()) == Some(arch_str.as_str()) {
+                    entries.remove(0);
+                }
+                return Ok(serde_json::json!({
+                    "archive": arch_str,
+                    "format": ext,
+                    "tool": seven.display().to_string(),
+                    "entry_count": entries.len(),
+                    "entries": entries,
+                }));
+            }
+            Ok(o) => errors.push(format!("7z exit {}", o.status.code().unwrap_or(-1))),
+            Err(e) => errors.push(format!("7z failed: {e}")),
+        }
+    }
+    if let Some(tar) = find_tar() {
+        match std::process::Command::new(&tar)
+            .arg("-tf")
+            .arg(archive_path)
+            .output()
+        {
+            Ok(o) if o.status.success() => {
+                let names: Vec<serde_json::Value> = String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| {
+                        serde_json::json!({
+                            "name": l,
+                            "is_dir": l.ends_with('/'),
+                        })
+                    })
+                    .collect();
+                return Ok(serde_json::json!({
+                    "archive": archive_path.display().to_string(),
+                    "format": ext,
+                    "tool": tar.display().to_string(),
+                    "entry_count": names.len(),
+                    "entries": names,
+                    "sizes": false,
+                }));
+            }
+            Ok(o) => errors.push(format!("tar exit {}", o.status.code().unwrap_or(-1))),
+            Err(e) => errors.push(format!("tar failed: {e}")),
+        }
+    }
+    Err(format!(
+        "No lister succeeded for .{ext} archive {}: {}",
+        archive_path.display(),
+        errors.join("; ")
+    ))
+}
+
 /// `compress` / `decompress` from filesystem-mcp: `zip` via the native
 /// create/extract, `tar` / `gztar` through Windows `tar.exe` (bsdtar).
 pub fn fs_compress(

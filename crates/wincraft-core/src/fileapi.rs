@@ -34,6 +34,12 @@ pub struct FileOpArgs {
     pub create_parents: bool,
     pub ensure_newline: bool,
     pub max_file_size_mb: f64,
+    /// Text encoding: utf-8 (default), latin-1, cp1252, utf-16le, utf-16be.
+    #[serde(default)]
+    pub encoding: Option<String>,
+    /// edit_file: treat old_string as a regex (replacement supports $1 etc.).
+    #[serde(default)]
+    pub regex_edit: bool,
     pub confirm: bool,
 }
 
@@ -76,15 +82,155 @@ fn lock_for(path: &Path) -> Arc<Mutex<()>> {
     Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
 }
 
-fn read_utf8(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
-    match String::from_utf8(bytes) {
-        Ok(text) => Ok(text),
-        Err(_) => Err(format!(
-            "{} is not valid UTF-8 (use fs_grep / fs_hash for binary data)",
-            path.display()
+fn cp1252_char(b: u8) -> char {
+    match b {
+        0x80 => '\u{20AC}',
+        0x82 => '\u{201A}',
+        0x83 => '\u{0192}',
+        0x84 => '\u{201E}',
+        0x85 => '\u{2026}',
+        0x86 => '\u{2020}',
+        0x87 => '\u{2021}',
+        0x88 => '\u{02C6}',
+        0x89 => '\u{2030}',
+        0x8A => '\u{0160}',
+        0x8B => '\u{2039}',
+        0x8C => '\u{0152}',
+        0x8E => '\u{017D}',
+        0x91 => '\u{2018}',
+        0x92 => '\u{2019}',
+        0x93 => '\u{201C}',
+        0x94 => '\u{201D}',
+        0x95 => '\u{2022}',
+        0x96 => '\u{2013}',
+        0x97 => '\u{2014}',
+        0x98 => '\u{02DC}',
+        0x99 => '\u{2122}',
+        0x9A => '\u{0161}',
+        0x9B => '\u{203A}',
+        0x9C => '\u{0153}',
+        0x9E => '\u{017E}',
+        0x9F => '\u{0178}',
+        _ => b as char,
+    }
+}
+
+fn cp1252_byte(c: char) -> u8 {
+    match c {
+        '\u{20AC}' => 0x80,
+        '\u{201A}' => 0x82,
+        '\u{0192}' => 0x83,
+        '\u{201E}' => 0x84,
+        '\u{2026}' => 0x85,
+        '\u{2020}' => 0x86,
+        '\u{2021}' => 0x87,
+        '\u{02C6}' => 0x88,
+        '\u{2030}' => 0x89,
+        '\u{0160}' => 0x8A,
+        '\u{2039}' => 0x8B,
+        '\u{0152}' => 0x8C,
+        '\u{017D}' => 0x8E,
+        '\u{2018}' => 0x91,
+        '\u{2019}' => 0x92,
+        '\u{201C}' => 0x93,
+        '\u{201D}' => 0x94,
+        '\u{2022}' => 0x95,
+        '\u{2013}' => 0x96,
+        '\u{2014}' => 0x97,
+        '\u{02DC}' => 0x98,
+        '\u{2122}' => 0x99,
+        '\u{0161}' => 0x9A,
+        '\u{203A}' => 0x9B,
+        '\u{0153}' => 0x9C,
+        '\u{017E}' => 0x9E,
+        '\u{0178}' => 0x9F,
+        other if (other as u32) <= 0xFF => other as u8,
+        _ => b'?',
+    }
+}
+
+fn decode_utf16(bytes: &[u8], le: bool) -> Result<String, String> {
+    if !bytes.len().is_multiple_of(2) {
+        return Err("UTF-16 data has an odd byte length".to_string());
+    }
+    let mut units: Vec<u16> = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0usize;
+    while i + 1 < bytes.len() {
+        let pair = [bytes[i], bytes[i + 1]];
+        units.push(if le {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        });
+        i += 2;
+    }
+    String::from_utf16(&units).map_err(|_| "Invalid UTF-16 sequence".to_string())
+}
+
+/// Decode bytes using an encoding name (utf-8 default; BOM sniffing for auto/utf-8).
+pub fn decode_text(bytes: &[u8], encoding: Option<&str>) -> Result<String, String> {
+    let enc = encoding.unwrap_or("utf-8").trim().to_ascii_lowercase();
+    match enc.as_str() {
+        "" | "utf-8" | "utf8" | "auto" => {
+            if bytes.starts_with(&[0xFF, 0xFE]) {
+                return decode_utf16(&bytes[2..], true);
+            }
+            if bytes.starts_with(&[0xFE, 0xFF]) {
+                return decode_utf16(&bytes[2..], false);
+            }
+            let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+            String::from_utf8(body.to_vec()).map_err(|_| {
+                "file is not valid UTF-8 (pass encoding: latin-1, cp1252, utf-16le or utf-16be)"
+                    .to_string()
+            })
+        }
+        "latin-1" | "latin1" | "iso-8859-1" => Ok(bytes.iter().map(|&b| b as char).collect()),
+        "cp1252" | "windows-1252" => Ok(bytes.iter().map(|&b| cp1252_char(b)).collect()),
+        "utf-16le" | "utf16le" | "unicode" => {
+            decode_utf16(bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes), true)
+        }
+        "utf-16be" | "utf16be" | "bigendianunicode" => {
+            decode_utf16(bytes.strip_prefix(&[0xFE, 0xFF]).unwrap_or(bytes), false)
+        }
+        other => Err(format!(
+            "Unknown encoding '{other}' (use utf-8, latin-1, cp1252, utf-16le, utf-16be)"
         )),
     }
+}
+
+/// Encode text using an encoding name (utf-8 default; UTF-16 outputs carry a BOM).
+pub fn encode_text(text: &str, encoding: Option<&str>) -> Result<Vec<u8>, String> {
+    let enc = encoding.unwrap_or("utf-8").trim().to_ascii_lowercase();
+    match enc.as_str() {
+        "" | "utf-8" | "utf8" | "auto" => Ok(text.as_bytes().to_vec()),
+        "latin-1" | "latin1" | "iso-8859-1" => Ok(text
+            .chars()
+            .map(|c| if (c as u32) <= 0xFF { c as u8 } else { b'?' })
+            .collect()),
+        "cp1252" | "windows-1252" => Ok(text.chars().map(cp1252_byte).collect()),
+        "utf-16le" | "utf16le" | "unicode" => {
+            let mut out = vec![0xFF, 0xFE];
+            for u in text.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            Ok(out)
+        }
+        "utf-16be" | "utf16be" | "bigendianunicode" => {
+            let mut out = vec![0xFE, 0xFF];
+            for u in text.encode_utf16() {
+                out.extend_from_slice(&u.to_be_bytes());
+            }
+            Ok(out)
+        }
+        other => Err(format!(
+            "Unknown encoding '{other}' (use utf-8, latin-1, cp1252, utf-16le, utf-16be)"
+        )),
+    }
+}
+
+fn read_text(path: &Path, encoding: Option<&str>) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+    decode_text(&bytes, encoding)
 }
 
 /// Write bytes atomically: temp sibling + rename.
@@ -144,22 +290,27 @@ fn require_file(path: &Path, op: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn read_file(path: &Path) -> Result<Value, String> {
+fn read_file(path: &Path, encoding: Option<&str>) -> Result<Value, String> {
     require_file(path, "read_file")?;
-    let text = read_utf8(path)?;
+    let text = read_text(path, encoding)?;
     let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let line_count = text.lines().count();
     Ok(json!({
         "path": path.display().to_string(),
         "content": text,
-        "encoding": "utf-8",
+        "encoding": encoding.unwrap_or("utf-8"),
         "size_bytes": size,
         "human_size": human(size),
         "line_count": line_count,
     }))
 }
 
-fn write_file(path: &Path, content: &str, create_parents: bool) -> Result<Value, String> {
+fn write_file(
+    path: &Path,
+    content: &str,
+    create_parents: bool,
+    encoding: Option<&str>,
+) -> Result<Value, String> {
     let lock = lock_for(path);
     let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
     if create_parents {
@@ -170,10 +321,12 @@ fn write_file(path: &Path, content: &str, create_parents: bool) -> Result<Value,
     }
     let backup = backup_existing(path)?;
     let normalized = normalize_to_lf(content);
-    atomic_write(path, normalized.as_bytes())?;
+    let bytes = encode_text(&normalized, encoding)?;
+    atomic_write(path, &bytes)?;
     Ok(json!({
         "path": path.display().to_string(),
-        "bytes_written": normalized.len(),
+        "bytes_written": bytes.len(),
+        "encoding": encoding.unwrap_or("utf-8"),
         "atomic": true,
         "line_endings": "LF",
         "backup_path": backup.map(|p| p.display().to_string()),
@@ -185,6 +338,8 @@ fn edit_file(
     old_string: &str,
     new_string: &str,
     replace_all: bool,
+    encoding: Option<&str>,
+    regex: bool,
 ) -> Result<Value, String> {
     require_file(path, "edit_file")?;
     let old_norm = normalize_to_lf(old_string);
@@ -194,26 +349,45 @@ fn edit_file(
     }
     let lock = lock_for(path);
     let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
-    let original = read_utf8(path)?;
+    let original = read_text(path, encoding)?;
     let current = normalize_to_lf(&original);
-    let occurrences = current.matches(&old_norm).count();
-    if occurrences == 0 {
-        return Err(format!(
-            "Text not found in {}: {old_norm:?}",
-            path.display()
-        ));
-    }
-    let replaced = if replace_all { occurrences } else { 1 };
-    let updated = if replace_all {
-        current.replace(&old_norm, &new_norm)
+    let (updated, replaced, occurrences) = if regex {
+        let re = regex::Regex::new(&old_norm)
+            .map_err(|e| format!("Invalid regex in old_string: {e}"))?;
+        let occurrences = re.find_iter(&current).count();
+        if occurrences == 0 {
+            return Err(format!(
+                "Pattern '{old_norm}' not found in {}",
+                path.display()
+            ));
+        }
+        let replaced = if replace_all { occurrences } else { 1 };
+        let updated = if replace_all {
+            re.replace_all(&current, new_norm.as_str()).to_string()
+        } else {
+            re.replace(&current, new_norm.as_str()).to_string()
+        };
+        (updated, replaced, occurrences)
     } else {
-        current.replacen(&old_norm, &new_norm, 1)
+        let occurrences = current.matches(&old_norm).count();
+        if occurrences == 0 {
+            return Err(format!(
+                "Text not found in {}: {old_norm:?}",
+                path.display()
+            ));
+        }
+        let replaced = if replace_all { occurrences } else { 1 };
+        let updated = if replace_all {
+            current.replace(&old_norm, &new_norm)
+        } else {
+            current.replacen(&old_norm, &new_norm, 1)
+        };
+        (updated, replaced, occurrences)
     };
     let backup = backup_existing(path)?;
-    atomic_write(path, updated.as_bytes())?;
-    let verified = fs::read(path)
-        .map(|b| b.len() == updated.len())
-        .unwrap_or(false);
+    let bytes = encode_text(&updated, encoding)?;
+    atomic_write(path, &bytes)?;
+    let verified = fs::read(path).map(|b| b == bytes).unwrap_or(false);
     if !verified {
         if let Some(b) = &backup {
             let _ = fs::copy(b, path);
@@ -359,9 +533,14 @@ fn file_info(path: &Path) -> Result<Value, String> {
     }))
 }
 
-fn read_lines(path: &Path, offset: usize, limit: Option<usize>) -> Result<Value, String> {
+fn read_lines(
+    path: &Path,
+    offset: usize,
+    limit: Option<usize>,
+    encoding: Option<&str>,
+) -> Result<Value, String> {
     require_file(path, "read_file_lines")?;
-    let text = read_utf8(path)?;
+    let text = read_text(path, encoding)?;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let total = lines.len();
     let end = match limit {
@@ -385,7 +564,7 @@ fn read_lines(path: &Path, offset: usize, limit: Option<usize>) -> Result<Value,
     }))
 }
 
-fn read_multiple(paths: &[PathBuf], max_mb: f64) -> Value {
+fn read_multiple(paths: &[PathBuf], max_mb: f64, encoding: Option<&str>) -> Value {
     let max_mb = if max_mb <= 0.0 { 10.0 } else { max_mb };
     let max_bytes = (max_mb * 1024.0 * 1024.0) as u64;
     let mut results = serde_json::Map::new();
@@ -405,7 +584,7 @@ fn read_multiple(paths: &[PathBuf], max_mb: f64) -> Value {
             skipped += 1;
             continue;
         }
-        match read_utf8(p) {
+        match read_text(p, encoding) {
             Ok(text) => {
                 results.insert(key, json!({"success": true, "content": text, "size": size}));
                 ok += 1;
@@ -473,6 +652,7 @@ fn append_file(
     content: &str,
     create_parents: bool,
     ensure_newline: bool,
+    encoding: Option<&str>,
 ) -> Result<Value, String> {
     let lock = lock_for(path);
     let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
@@ -485,24 +665,25 @@ fn append_file(
     let normalized = normalize_to_lf(content);
     let mut prefix = "";
     if ensure_newline && path.is_file() {
-        let existing =
-            fs::read(path).map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
-        if !existing.is_empty() && !existing.ends_with(b"\n") {
+        let existing = read_text(path, encoding).unwrap_or_default();
+        if !existing.is_empty() && !existing.ends_with('\n') {
             prefix = "\n";
         }
     }
+    let payload = format!("{prefix}{normalized}");
+    let bytes = encode_text(&payload, encoding)?;
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
         .map_err(|e| format!("Failed to open {} for append: {e}", path.display()))?;
-    let payload = format!("{prefix}{normalized}");
-    file.write_all(payload.as_bytes())
+    file.write_all(&bytes)
         .map_err(|e| format!("Failed to append: {e}"))?;
     let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     Ok(json!({
         "path": path.display().to_string(),
-        "appended_bytes": payload.len(),
+        "appended_bytes": bytes.len(),
+        "encoding": encoding.unwrap_or("utf-8"),
         "size_bytes": size,
         "human_size": human(size),
         "line_endings": "LF",
@@ -541,14 +722,16 @@ fn touch_file(path: &Path, create_parents: bool) -> Result<Value, String> {
 /// Dispatch one `file_ops`-style operation. Confirmation and read-only gates
 /// are enforced by the caller (see `dispatch` in `lib.rs`).
 pub fn run(op: &str, args: &FileOpArgs) -> Result<Value, String> {
+    let enc = args.encoding.as_deref();
     match op {
-        "read_file" | "read" => read_file(require_path(&args.path, op)?),
+        "read_file" | "read" => read_file(require_path(&args.path, op)?, enc),
         "write_file" | "write" => write_file(
             require_path(&args.path, op)?,
             args.content
                 .as_deref()
                 .ok_or_else(|| "Missing 'content' for write_file".to_string())?,
             args.create_parents,
+            enc,
         ),
         "edit_file" | "edit" => edit_file(
             require_path(&args.path, op)?,
@@ -559,6 +742,8 @@ pub fn run(op: &str, args: &FileOpArgs) -> Result<Value, String> {
                 .as_deref()
                 .ok_or_else(|| "Missing 'new_string' for edit_file".to_string())?,
             args.replace_all,
+            enc,
+            args.regex_edit,
         ),
         "delete_file" | "delete" => delete_file(require_path(&args.path, op)?),
         "move_file" | "move" => move_file(
@@ -582,8 +767,11 @@ pub fn run(op: &str, args: &FileOpArgs) -> Result<Value, String> {
             require_path(&args.path, op)?,
             args.offset.unwrap_or(0),
             args.limit,
+            enc,
         ),
-        "read_multiple_files" | "read_multiple" => Ok(read_multiple(&args.paths, args.max_file_size_mb)),
+        "read_multiple_files" | "read_multiple" => {
+            Ok(read_multiple(&args.paths, args.max_file_size_mb, enc))
+        }
         "head_file" | "head" => head_file(require_path(&args.path, op)?, args.lines),
         "tail_file" | "tail" => tail_file(require_path(&args.path, op)?, args.lines),
         "append_file" | "append" => append_file(
@@ -593,6 +781,7 @@ pub fn run(op: &str, args: &FileOpArgs) -> Result<Value, String> {
                 .ok_or_else(|| "Missing 'content' for append_file".to_string())?,
             args.create_parents,
             args.ensure_newline,
+            enc,
         ),
         "touch_file" | "touch" => touch_file(require_path(&args.path, op)?, args.create_parents),
         "undo_edit" | "undo" => Err("undo_edit is routed through fs_undo_backup in dispatch".to_string()),

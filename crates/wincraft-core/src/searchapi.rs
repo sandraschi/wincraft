@@ -26,6 +26,9 @@ pub struct SearchOpArgs {
     pub end_time: Option<String>,
     pub log_levels: Vec<String>,
     pub exclude_log_levels: Vec<String>,
+    /// count_pattern / grep_regex: interpret search_pattern as a regular expression.
+    #[serde(default)]
+    pub regex: bool,
 }
 
 fn read_lossy(path: &Path) -> Result<String, String> {
@@ -62,7 +65,12 @@ fn human(bytes: u64) -> String {
     }
 }
 
-fn count_pattern(path: &Path, pattern: &str, case_sensitive: bool) -> Result<Value, String> {
+fn count_pattern(
+    path: &Path,
+    pattern: &str,
+    case_sensitive: bool,
+    regex_mode: bool,
+) -> Result<Value, String> {
     if !path.is_file() {
         return Err(format!("Not a file: {}", path.display()));
     }
@@ -70,6 +78,24 @@ fn count_pattern(path: &Path, pattern: &str, case_sensitive: bool) -> Result<Val
         return Err("search_pattern must be non-empty".to_string());
     }
     let text = read_lossy(path)?;
+    if regex_mode {
+        let pat = if case_sensitive {
+            pattern.to_string()
+        } else {
+            format!("(?i){pattern}")
+        };
+        let re = regex::Regex::new(&pat).map_err(|e| format!("Invalid regex '{pattern}': {e}"))?;
+        let count = re.find_iter(&text).count();
+        let lines_matched = text.lines().filter(|l| re.is_match(l)).count();
+        return Ok(json!({
+            "path": path.display().to_string(),
+            "pattern": pattern,
+            "regex": true,
+            "case_sensitive": case_sensitive,
+            "count": count,
+            "lines_matched": lines_matched,
+        }));
+    }
     let (haystack, needle) = if case_sensitive {
         (text.clone(), pattern.to_string())
     } else {
@@ -83,6 +109,66 @@ fn count_pattern(path: &Path, pattern: &str, case_sensitive: bool) -> Result<Val
         "case_sensitive": case_sensitive,
         "count": count,
         "lines_matched": lines_matched,
+    }))
+}
+
+/// Regex content search across files (FAR "find in files" core): returns
+/// `{file, line, text}` matches, skipping binary files and build dirs.
+fn grep_regex(
+    root: &Path,
+    pattern: &str,
+    case_sensitive: bool,
+    recursive: bool,
+    include_hidden: bool,
+    max_matches: usize,
+) -> Result<Value, String> {
+    if pattern.is_empty() {
+        return Err("search_pattern must be non-empty for grep_regex".to_string());
+    }
+    let pat = if case_sensitive {
+        pattern.to_string()
+    } else {
+        format!("(?i){pattern}")
+    };
+    let re = regex::Regex::new(&pat).map_err(|e| format!("Invalid regex '{pattern}': {e}"))?;
+    let cap = if max_matches == 0 { 100 } else { max_matches };
+    let files = if root.is_file() {
+        vec![root.to_path_buf()]
+    } else if root.is_dir() {
+        crate::dirapi::walk_files(root, recursive, include_hidden, true)
+    } else {
+        return Err(format!("Path does not exist: {}", root.display()));
+    };
+    let mut matches: Vec<Value> = Vec::new();
+    let mut total = 0usize;
+    for file in files {
+        if is_binary_file(&file) {
+            continue;
+        }
+        let Ok(text) = read_lossy(&file) else {
+            continue;
+        };
+        for (idx, line) in text.lines().enumerate() {
+            if re.is_match(line) {
+                total += 1;
+                if matches.len() < cap {
+                    let snippet: String = line.trim().chars().take(300).collect();
+                    matches.push(json!({
+                        "file": file.display().to_string(),
+                        "line": idx + 1,
+                        "text": snippet,
+                    }));
+                }
+            }
+        }
+    }
+    Ok(json!({
+        "root": root.display().to_string(),
+        "pattern": pattern,
+        "regex": true,
+        "count": total,
+        "truncated": total > matches.len(),
+        "matches": matches,
     }))
 }
 
@@ -545,6 +631,17 @@ pub fn run(op: &str, args: &SearchOpArgs) -> Result<Value, String> {
                 .as_deref()
                 .ok_or_else(|| "Missing 'search_pattern' for count_pattern".to_string())?,
             args.case_sensitive,
+            args.regex,
+        ),
+        "grep_regex" => grep_regex(
+            path,
+            args.search_pattern
+                .as_deref()
+                .ok_or_else(|| "Missing 'search_pattern' for grep_regex".to_string())?,
+            args.case_sensitive,
+            args.recursive,
+            args.include_hidden,
+            args.max_matches,
         ),
         "search_files" => search_files(
             path,
@@ -601,7 +698,7 @@ mod tests {
 
         let mut ca = args("count_pattern", &a);
         ca.search_pattern = Some("t".into());
-        let counted = count_pattern(&a, "t", true).unwrap_or_else(|_| json!({}));
+        let counted = count_pattern(&a, "t", true, false).unwrap_or_else(|_| json!({}));
         assert_eq!(counted["count"], json!(2));
         let _ = ca;
 

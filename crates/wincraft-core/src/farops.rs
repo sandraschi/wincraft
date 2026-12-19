@@ -26,6 +26,12 @@ pub struct RenameArgs {
     pub filter: Option<String>,
     pub recursive: bool,
     pub case_sensitive: bool,
+    /// Treat `find` as a regular expression (replacement supports `$1` etc.).
+    #[serde(default)]
+    pub regex: bool,
+    /// Starting number for `{n}` counter tokens in `replace` (0/absent = 1).
+    #[serde(default)]
+    pub counter_start: u64,
     pub dry_run: bool,
     pub confirm: bool,
 }
@@ -83,6 +89,57 @@ fn replace_rule(name: &str, find: &str, replace: &str, case_sensitive: bool) -> 
     }
     out.push_str(&name[cursor..]);
     out
+}
+
+/// Expand FAR-style counter tokens in a rename replacement: `{n}` or `{n:03}`
+/// (zero-padded to the given width).
+pub fn expand_counter(template: &str, n: u64) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(pos) = rest.find("{n") {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 2..];
+        if let Some(end) = after.find('}') {
+            let spec = &after[..end];
+            let width = spec
+                .strip_prefix(':')
+                .and_then(|w| w.parse::<usize>().ok())
+                .unwrap_or(0);
+            out.push_str(&format!("{:0width$}", n, width = width));
+            rest = &after[end + 1..];
+        } else {
+            out.push_str("{n");
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Apply the rename rule (literal or regex, with `{n}` counter) to one name.
+fn apply_rule(name: &str, args: &RenameArgs, ordinal: u64) -> Result<String, String> {
+    let find = args.find.as_deref().unwrap_or("");
+    let template = args.replace.as_deref().unwrap_or("");
+    let start = if args.counter_start == 0 {
+        1
+    } else {
+        args.counter_start
+    };
+    let replace = expand_counter(template, start + ordinal);
+    if args.regex {
+        let pattern = if args.case_sensitive {
+            find.to_string()
+        } else {
+            format!("(?i){find}")
+        };
+        let re = regex::Regex::new(&pattern).map_err(|e| format!("Invalid regex '{find}': {e}"))?;
+        if !re.is_match(name) {
+            return Ok(name.to_string());
+        }
+        Ok(re.replace_all(name, replace.as_str()).to_string())
+    } else {
+        Ok(replace_rule(name, find, &replace, args.case_sensitive))
+    }
 }
 
 fn valid_file_name(name: &str) -> bool {
@@ -150,8 +207,7 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
             pairs.push((from, to));
         }
     } else {
-        let find = args.find.as_deref().unwrap_or("");
-        let replace = args.replace.as_deref().unwrap_or("");
+        let mut ordinal = 0u64;
         for src in &sources {
             let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
                 continue;
@@ -161,7 +217,8 @@ pub fn multi_rename(args: &RenameArgs) -> Result<Value, String> {
                     continue;
                 }
             }
-            let new_name = replace_rule(name, find, replace, args.case_sensitive);
+            let new_name = apply_rule(name, args, ordinal)?;
+            ordinal += 1;
             if new_name == name {
                 continue;
             }
@@ -430,17 +487,38 @@ fn split_file(
         out.write_all(&buf)
             .map_err(|e| format!("Failed to write {}: {e}", p.display()))?;
         remaining -= want as u64;
+        let (sha, _) = crate::hash::sha256_file(&p).map_err(|e| format!("hash failed: {e}"))?;
+        let pname = p
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         parts.push(json!({
             "path": p.display().to_string(),
+            "name": pname,
             "bytes": buf.len(),
+            "sha256": sha,
         }));
     }
+    // Checksum manifest for combine verification.
+    let manifest_path = PathBuf::from(format!("{}.sha256", prefix.display()));
+    let (source_sha, _) =
+        crate::hash::sha256_file(path).map_err(|e| format!("hash failed: {e}"))?;
+    let manifest = json!({
+        "source_sha256": source_sha,
+        "total_bytes": total,
+        "parts": parts.iter().map(|p| json!({"name": p["name"], "sha256": p["sha256"]})).collect::<Vec<_>>(),
+    });
+    let _ = fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).unwrap_or_default(),
+    );
     Ok(json!({
         "source": path.display().to_string(),
         "prefix": prefix.display().to_string(),
         "part_size_bytes": size,
         "part_count": parts.len(),
         "total_bytes": total,
+        "manifest": manifest_path.display().to_string(),
         "parts": parts,
     }))
 }
@@ -496,9 +574,44 @@ fn combine_parts(prefix: &Path, dest: &Path, overwrite: bool) -> Result<Value, S
         "{}.wincraft_join.tmp",
         dest.extension().and_then(|e| e.to_str()).unwrap_or("bin")
     ));
+    // Optional checksum manifest written by `split`.
+    let manifest_path = PathBuf::from(format!("{}.sha256", prefix.display()));
+    let manifest: Option<Value> = fs::read(&manifest_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let mut expected: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(m) = &manifest {
+        if let Some(arr) = m.get("parts").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let (Some(name), Some(sha)) = (
+                    item.get("name").and_then(|v| v.as_str()),
+                    item.get("sha256").and_then(|v| v.as_str()),
+                ) {
+                    expected.insert(name.to_string(), sha.to_string());
+                }
+            }
+        }
+    }
+    let mut verified = 0usize;
     let mut out = File::create(&tmp).map_err(|e| format!("Failed to create temp file: {e}"))?;
     let mut total = 0u64;
     for p in &parts {
+        if let Some(sha) = expected.get(
+            &p.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        ) {
+            let (actual, _) =
+                crate::hash::sha256_file(p).map_err(|e| format!("hash failed: {e}"))?;
+            if &actual != sha {
+                let _ = fs::remove_file(&tmp);
+                return Err(format!(
+                    "Checksum mismatch for part {} (manifest says {sha}, file is {actual})",
+                    p.display()
+                ));
+            }
+            verified += 1;
+        }
         let mut f = File::open(p).map_err(|e| format!("Failed to open {}: {e}", p.display()))?;
         let mut buf = Vec::new();
         f.read_to_end(&mut buf)
@@ -518,6 +631,8 @@ fn combine_parts(prefix: &Path, dest: &Path, overwrite: bool) -> Result<Value, S
     Ok(json!({
         "destination": dest.display().to_string(),
         "parts_used": parts.len(),
+        "manifest_checked": manifest.is_some(),
+        "parts_verified": verified,
         "files": parts.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         "total_bytes": total,
     }))

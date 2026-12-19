@@ -310,6 +310,9 @@ pub enum Command {
         overwrite: bool,
         confirm: bool,
     },
+    FsArchiveList {
+        archive: PathBuf,
+    },
     FsCompress {
         operation: String,
         format: String,
@@ -663,6 +666,13 @@ pub fn tools_catalog() -> Vec<ToolSpec> {
             read_only: false,
             confirm_gated: true,
             description: "Extract an archive: ZIP natively (path-traversal guarded, overwrite flag), RAR/7z/tar through 7z.exe when installed else Windows tar.exe (bsdtar). Requires confirm=true.",
+        },
+        ToolSpec {
+            name: "win_fs_archive_list",
+            domain: "files",
+            read_only: true,
+            confirm_gated: false,
+            description: "List archive entries: ZIP natively (names, sizes, compression); RAR/7z/tar via 7z.exe -slt when installed else tar.exe -tf (names only).",
         },
         ToolSpec {
             name: "win_fs_compress",
@@ -1327,6 +1337,10 @@ pub fn dispatch(cmd: &Command, opts: &ExecOptions) -> Result<Value, WinError> {
             fileops::fs_archive_extract(&src, &dst, *overwrite, *confirm, opts.read_only)
                 .map_err(|e| WinError::new("ARCHIVE_REFUSED", e))
         }
+        Command::FsArchiveList { archive } => {
+            let src = opts.check_path_allowed(archive)?;
+            fileops::fs_archive_list(&src).map_err(|e| WinError::new("ARCHIVE_ERROR", e))
+        }
         Command::FsCompress {
             operation,
             format,
@@ -1432,9 +1446,9 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn catalog_has_58_tools_and_valid_metadata() {
+    fn catalog_has_59_tools_and_valid_metadata() {
         let tools = tools_catalog();
-        assert_eq!(tools.len(), 58);
+        assert_eq!(tools.len(), 59);
         for t in &tools {
             assert!(t.name.starts_with("win_"));
             assert!(!t.description.is_empty());

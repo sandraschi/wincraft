@@ -366,6 +366,8 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                         .get("max_file_size_mb")
                         .and_then(|v| v.as_f64())
                         .unwrap_or(10.0),
+                    encoding: str_arg("encoding"),
+                    regex_edit: bool_arg("regex", false),
                     confirm: bool_arg("confirm", false),
                 },
             })
@@ -415,7 +417,7 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
             };
             let default_recursive = matches!(
                 operation.as_str(),
-                "find_todos" | "find_symbols" | "analyze_project"
+                "find_todos" | "find_symbols" | "analyze_project" | "grep_regex"
             );
             Ok(Command::FsSearch {
                 args: crate::searchapi::SearchOpArgs {
@@ -433,6 +435,7 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                     end_time: str_arg("end_time"),
                     log_levels: str_list("log_levels"),
                     exclude_log_levels: str_list("exclude_log_levels"),
+                    regex: bool_arg("regex", false),
                 },
             })
         }
@@ -481,6 +484,8 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                     filter: str_arg("filter"),
                     recursive: bool_arg("recursive", false),
                     case_sensitive: bool_arg("case_sensitive", false),
+                    regex: bool_arg("regex", false),
+                    counter_start: u64_arg("counter_start", 0),
                     dry_run,
                     confirm: bool_arg("confirm", false),
                 },
@@ -535,6 +540,14 @@ pub fn parse_mcp_tool_call(tool_name: &str, args: &Value) -> Result<Command, Str
                     recursive: bool_arg("recursive", true),
                     max_results: u64_arg("max_results", 500) as usize,
                 },
+            })
+        }
+        "win_fs_archive_list" | "fs_archive_list" => {
+            let archive = str_arg("archive")
+                .or_else(|| str_arg("path"))
+                .ok_or_else(|| "Missing 'archive' for win_fs_archive_list".to_string())?;
+            Ok(Command::FsArchiveList {
+                archive: PathBuf::from(archive),
             })
         }
         "win_fs_compress" | "fs_compress" => {
@@ -674,6 +687,9 @@ pub fn tools_json() -> Vec<Value> {
                         "text": { "type": "string", "description": "win_json extract_from_text: arbitrary text to scan" },
                         "patch": { "type": "object", "description": "win_json patch: RFC 7386 merge patch object" },
                         "compact": { "type": "boolean", "description": "win_json write/patch/format: emit compact JSON instead of pretty" },
+                        "encoding": { "type": "string", "description": "win_fs_file: text encoding utf-8 (default), latin-1, cp1252, utf-16le, utf-16be" },
+                        "regex": { "type": "boolean", "description": "win_fs_file edit: old_string is a regex; win_fs_multi_rename / win_fs_search: regex mode" },
+                        "counter_start": { "type": "integer", "description": "win_fs_multi_rename: first value for {n} counter tokens (default 1)" },
                         "host": { "type": "string", "description": "sys_query test_port: host name or IP" },
                         "timeout_ms": { "type": "integer", "description": "sys_query test_port: connect timeout in milliseconds (default 2000)" },
                         "level": { "type": "string", "description": "event_admin query: critical | error | warning | information | verbose" },
