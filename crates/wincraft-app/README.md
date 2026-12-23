@@ -27,10 +27,10 @@ The window runs on the shared `craft-biz-ui` suite shell (`SuiteApp`): nav rail 
 ## Menu Bar & Shortcuts
 
 - Top menu bar: `File`, `Edit`, `View`, `Commands`, `Window`, `Help`
-- `Ctrl+K` — Command Palette
-- `F1` — Keyboard Shortcuts
-- `Alt+A` — Arm Confirm Gate
-- `Ctrl+MouseWheel` / `Ctrl+1` — UI zoom (`0.6x`–`2.5x`) and reset to `100%`
+- `Ctrl+K` - Command Palette
+- `F1` - Keyboard Shortcuts
+- `Alt+A` - Arm Confirm Gate
+- `Ctrl+MouseWheel` / `Ctrl+1` - UI zoom (`0.6x`–`2.5x`) and reset to `100%`
 - Built-in Light/Dark theme switcher with high-contrast styling.
 
 ## Running

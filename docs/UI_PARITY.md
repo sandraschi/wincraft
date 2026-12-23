@@ -1,4 +1,4 @@
-# WinCraft — L3 Desktop UI Parity (`wincraft-app`)
+# WinCraft - L3 Desktop UI Parity (`wincraft-app`)
 
 Every page in `wincraft-app` calls `wincraft_core::dispatch` in-process (verified by `suite_call_routes_through_core_dispatch` and `app_dispatch_matches_core_dispatch_and_defaults_to_cards`) and the dataset pages render through the shared `render_dataset_controls_and_body` component. Chrome (nav rail, menu bar, Help Center, palette, chat dock, skins, zoom) is the shared `craft-biz-ui` suite shell.
 
