@@ -12,6 +12,7 @@ use craft_biz_ui::menu::{Item, Menu};
 use craft_biz_ui::Tone;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
 
+mod dashboard_page;
 mod rename_page;
 mod sync_page;
 mod welcome;
@@ -198,6 +199,7 @@ fn format_bytes(bytes: u64) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Dashboard,
+    HostDisks,
     Processes,
     Ports,
     CpuAuditAndThermals,
@@ -217,9 +219,10 @@ enum Page {
 }
 
 impl Page {
-    pub const fn all() -> [Page; 17] {
+    pub const fn all() -> [Page; 18] {
         [
             Page::Dashboard,
+            Page::HostDisks,
             Page::Processes,
             Page::Ports,
             Page::CpuAuditAndThermals,
@@ -241,7 +244,8 @@ impl Page {
 
     fn label(self) -> &'static str {
         match self {
-            Page::Dashboard => "Host & Disks",
+            Page::Dashboard => "Dashboard",
+            Page::HostDisks => "Host & Disks",
             Page::Processes => "Processes",
             Page::Ports => "Ports",
             Page::CpuAuditAndThermals => "CPU Audit & Thermals",
@@ -263,7 +267,8 @@ impl Page {
 
     fn label_de(self) -> &'static str {
         match self {
-            Page::Dashboard => "Host & Datenträger",
+            Page::Dashboard => "Dashboard",
+            Page::HostDisks => "Host & Datenträger",
             Page::Processes => "Prozesse",
             Page::Ports => "Ports",
             Page::CpuAuditAndThermals => "CPU-Audit & Thermik",
@@ -287,6 +292,7 @@ impl Page {
     fn icon(self) -> &'static str {
         match self {
             Page::Dashboard => "\u{25C9}",
+            Page::HostDisks => "\u{25A3}",
             Page::Processes => "\u{25A6}",
             Page::Ports => "\u{25CB}",
             Page::CpuAuditAndThermals => "\u{25B2}",
@@ -314,6 +320,29 @@ impl Page {
     fn from_index(i: usize) -> Page {
         Page::all().get(i).copied().unwrap_or(Page::Dashboard)
     }
+
+    /// Sidebar group caption. `None` keeps the entry ungrouped.
+    fn nav_group(self, de: bool) -> Option<&'static str> {
+        match self {
+            Page::Dashboard => Some(if de { "Übersicht" } else { "Overview" }),
+            Page::HostDisks
+            | Page::Processes
+            | Page::Ports
+            | Page::CpuAuditAndThermals
+            | Page::RamWeeder => Some("Host"),
+            Page::FileOps
+            | Page::LockInspector
+            | Page::DiskTreemap
+            | Page::Commander
+            | Page::Rename
+            | Page::Sync
+            | Page::EditorViewer => Some(if de { "Dateien" } else { "Files" }),
+            Page::ServicesNssm | Page::StartupAndRegistry | Page::ShellConsole => Some("System"),
+            Page::DoctorAndHelp | Page::Settings => {
+                Some(if de { "Arbeitsplatz" } else { "Workstation" })
+            }
+        }
+    }
 }
 
 pub static MENU_CATALOG: &[(&str, &str, &str)] = &[
@@ -339,7 +368,7 @@ pub static MENU_CATALOG: &[(&str, &str, &str)] = &[
     ("view_mode_cards", "View: Cards (Default)", ""),
     ("view_mode_table", "View: List / Table", ""),
     ("view_mode_json", "View: Raw JSON", ""),
-    ("view_page_1", "1. Host & Disks", ""),
+    ("view_page_1", "1. Dashboard", ""),
     ("view_page_2", "2. Processes & Ports", ""),
     ("view_page_3", "3. CPU Audit & Thermals", ""),
     ("view_page_4", "4. RAM Weeder", ""),
@@ -1306,7 +1335,8 @@ impl WinCraftApp {
 
     fn export_current_view(&mut self, fmt: OutputFormat) {
         let (dataset_slug, payload_opt) = match self.page {
-            Page::Dashboard => (
+            Page::Dashboard => ("status", self.status_json.clone()),
+            Page::HostDisks => (
                 "disks",
                 self.status_json
                     .as_ref()
@@ -1485,15 +1515,17 @@ impl WinCraftApp {
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
                 let w_cnt = st
-                    .pointer("/weeder_summary/candidate_count")
+                    .get("weeder_candidates")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
-                let w_mb = st
-                    .pointer("/weeder_summary/reclaimable_mb")
+                let w_mb = self
+                    .weeder_json
+                    .as_ref()
+                    .and_then(|v| v.get("reclaimable_mb"))
                     .and_then(|v| v.as_f64())
                     .unwrap_or(0.0);
                 let dp_cnt = st
-                    .pointer("/path_health/dead_entries_count")
+                    .get("dead_path_entries")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
                 (d_cnt, max_pct, p_cnt, w_cnt, w_mb, dp_cnt)
@@ -5404,6 +5436,9 @@ impl WinCraftApp {
             .id_salt(("wincraft_page", self.page.index()))
             .show(ui, |ui| match self.page {
             Page::Dashboard => {
+                self.render_dashboard_page(ui);
+            }
+            Page::HostDisks => {
                 ui.heading("Host Overview & Logical Disk Volumes (Click a Card Action to Inspect in FileOps)");
                 if let Some(st) = self.status_json.clone() {
                     if let Some(disks) = st.get("disks") {
@@ -5742,7 +5777,14 @@ impl SuiteApp for WinCraftApp {
     fn nav(&self, f: &Frame) -> Vec<NavEntry> {
         Page::all()
             .iter()
-            .map(|p| NavEntry::new(p.icon(), f.t(p.label_de(), p.label())).view(p.index()))
+            .map(|p| {
+                let mut entry =
+                    NavEntry::new(p.icon(), f.t(p.label_de(), p.label())).view(p.index());
+                if let Some(group) = p.nav_group(f.lang_de) {
+                    entry = entry.group(group);
+                }
+                entry
+            })
             .collect()
     }
     fn view(&mut self, ui: &mut Ui, view: usize, f: &mut Frame) {
@@ -6064,7 +6106,15 @@ mod tests {
         assert!(app.tools().len() >= 30);
         assert!(app.chat());
         let idle = Frame::idle();
-        assert_eq!(app.nav(&idle).len(), Page::all().len());
+        let nav = app.nav(&idle);
+        assert_eq!(nav.len(), Page::all().len());
+        assert!(nav.iter().any(|e| e.group.as_deref() == Some("Overview")));
+        assert!(nav.iter().any(|e| e.group.as_deref() == Some("Host")));
+        assert!(nav.iter().any(|e| e.group.as_deref() == Some("Files")));
+        assert!(nav.iter().any(|e| e.group.as_deref() == Some("System")));
+        assert!(nav
+            .iter()
+            .any(|e| e.group.as_deref() == Some("Workstation")));
         let menus = app.menus(&idle);
         assert!(menus.middle.iter().any(|m| m.title == "Commands"));
         assert!(menus.export.len() >= 4);
@@ -6269,7 +6319,9 @@ mod tests {
         assert!(ids.contains(&"help_palette"));
         assert!(ids.contains(&"help_shortcuts"));
         assert!(ids.contains(&"help_about"));
-        assert_eq!(Page::all().len(), 17);
+        assert_eq!(Page::all().len(), 18);
+        assert!(Page::all().contains(&Page::Dashboard));
+        assert!(Page::all().contains(&Page::HostDisks));
         assert!(Page::all().contains(&Page::Processes));
         assert!(Page::all().contains(&Page::Ports));
         assert!(Page::all().contains(&Page::Settings));
@@ -6278,6 +6330,8 @@ mod tests {
         assert!(Page::all().contains(&Page::Rename));
         assert!(Page::all().contains(&Page::Sync));
         assert!(Page::all().contains(&Page::EditorViewer));
+        assert_eq!(Page::from_index(Page::Dashboard.index()), Page::Dashboard);
+        assert_eq!(Page::from_index(Page::HostDisks.index()), Page::HostDisks);
         assert_eq!(Page::from_index(Page::Commander.index()), Page::Commander);
         assert_eq!(Page::from_index(Page::Rename.index()), Page::Rename);
         assert_eq!(Page::from_index(Page::Sync.index()), Page::Sync);
