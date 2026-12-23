@@ -37,8 +37,8 @@ Run `wincraft mcp` (stdout is reserved strictly for JSON-RPC 2.0 frames; diagnos
 
 ## Safety Flags
 
-- `--confirm` — Required on all mutating verbs (`weeder-reap`, `fs-backup-write`, `fs-undo-backup`, `fs-archive-create`, `svc-control`, `reg-write`).
-- `--read-only` / `WINCRAFT_READ_ONLY=1` — Globally blocks all mutations.
+- `--confirm` - Required on all mutating verbs (`weeder-reap`, `fs-backup-write`, `fs-undo-backup`, `fs-archive-create`, `svc-control`, `reg-write`).
+- `--read-only` / `WINCRAFT_READ_ONLY=1` - Globally blocks all mutations.
 
 ## Verification
 

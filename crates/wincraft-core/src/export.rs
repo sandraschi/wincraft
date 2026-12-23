@@ -613,7 +613,7 @@ pub fn format_list_txt(data: &TabularData) -> String {
 
 pub fn format_cards_txt(data: &TabularData) -> String {
     let mut out = format!(
-        "=== {} [Cards View — {} items] ===\n\n",
+        "=== {} [Cards View - {} items] ===\n\n",
         data.title,
         data.rows.len()
     );

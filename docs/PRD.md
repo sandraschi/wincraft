@@ -1,4 +1,4 @@
-# WinCraft — Product Requirements Document (PRD)
+# WinCraft - Product Requirements Document (PRD)
 
 **Status:** v0.1.0 shipped (2026-11-09); consolidation Phases A-D landed 2026-12-18 (see section 5)  
 **Architecture:** Pure-Rust ArtCraft 3-tier (`wincraft-core`, `wincraft-mcp`, `wincraft-app`), stdio MCP, zero network ports.

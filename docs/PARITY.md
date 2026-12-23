@@ -1,4 +1,4 @@
-# WinCraft — Parity & Consolidation Matrix
+# WinCraft - Parity & Consolidation Matrix
 
 Consolidation status 2026-12-18 (v0.3.0 + Phases A-D): all `file_ops`, `dir_ops`, `search_ops` (minus the gaps at the bottom), winops shell, file attributes/dates and the FAR-derived operations are shipped in `wincraft-core` (45 MCP tools).
 
