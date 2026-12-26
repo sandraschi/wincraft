@@ -8,10 +8,10 @@
 ## 1. Get Started (5-Step Tour)
 
 1. **Launch the Workstation**: Run `cargo run -p wincraft-app` or start `wincraft-app.exe` from your Start Menu.
-2. **Review Host Metrics**: On Workspace 1 (**Host & Disks**), check volume free space, memory usage, and storage health.
+2. **Review Host Metrics**: On Workspace 1 (**Dashboard**), read the live KPI tiles, then open **Host & Disks** for volume free space and storage health.
 3. **Elevate for MFT Access**: If running as a standard user, click **Relaunch as Admin** in the top bar to restart via UAC and unlock raw NTFS direct-read access.
-4. **Scan Storage with Treemaps**: Navigate to Workspace 10 (**MFT Cushion Treemap**), select a fixed drive, and click **Scan MFT Drive** for instant sub-second cushion treemap visualization. Click any tile to drill down into folders.
-5. **Clean Orphaned Test Processes**: Navigate to Workspace 4 (**RAM Weeder**), inspect zombie dev processes, arm the confirmation gate (`Alt+A` or `Edit -> Arm Confirm Gate`), and safely reclaim RAM.
+4. **Scan Storage with Treemaps**: Navigate to Workspace 12 (**MFT Cushion Treemap**), select a fixed drive, and click **Scan MFT Drive** for instant sub-second cushion treemap visualization. Click any tile to drill down into folders.
+5. **Clean Orphaned Test Processes**: Navigate to Workspace 6 (**RAM Weeder**), inspect zombie dev processes, arm the confirmation gate (`Alt+A` or `Edit -> Arm Confirm Gate`), and safely reclaim RAM.
 
 ---
 
@@ -32,7 +32,7 @@
 - Zero webview, zero Node/Bun runtime, zero open ports.
 - Cards default view switchable to List/Table or raw JSON.
 - Runs on the shared `craft-biz-ui` suite shell: nav rail (Sidebar / Button bar / None), 11 skins plus Dark/Light, DE/EN shell chrome, menu bar, tabbed Help Center, Ctrl+K palette, chat dock, `Ctrl+Wheel` UI zoom (0.6x to 2.5x) and persisted `ui.json` settings.
-- 17 pages: Host & Disks, Processes, Ports, CPU Audit & Thermals, RAM Weeder, High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry, Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings, FAR Commander (dual panes with tabs, sortable columns, marks, link dialog Alt+F6, attributes/dates get+set, multi-rename preview, split/combine, hex viewer, folder compare with copy sync), Folder Rename (preview-first batch rename with prefix/suffix/case/folders/undo), Folder Sync (compare then update/mirror/two-way, deletions listed first), Editor & Viewer (line-number viewer, editor with find/replace, Save and Undo last save). First run shows a welcome overlay with 3 starter actions.
+- 18 pages in collapsible sidebar groups (Overview, Host, Files, System, Workstation): Dashboard (welcome hero, live KPIs, quick-start buttons), Host & Disks, Processes, Ports, CPU Audit & Thermals, RAM Weeder, High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry, Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings, FAR Commander (dual panes with tabs, sortable columns, marks, link dialog Alt+F6, attributes/dates get+set, multi-rename preview, split/combine, hex viewer, folder compare with copy sync), Folder Rename (preview-first batch rename with prefix/suffix/case/folders/undo), Folder Sync (compare then update/mirror/two-way, deletions listed first), Editor & Viewer (line-number viewer, editor with find/replace, Save and Undo last save). First run shows a welcome overlay with 3 starter actions.
 
 ### Command-Line Interface (CLI)
 Run any of the verbs directly with structured formatting:
