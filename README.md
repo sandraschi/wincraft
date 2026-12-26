@@ -32,7 +32,9 @@ The desktop window runs on the shared `craft-biz-ui` suite shell (nav rail, skin
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) -- environment variables, settings files, backups
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) -- toolchain, gates and the shell dependency pins
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) -- known failure modes and fixes
-- [`docs/TOOLS.md`](docs/TOOLS.md), [`docs/PRD.md`](docs/PRD.md), [`docs/TIERED_PLAN.md`](docs/TIERED_PLAN.md), [`docs/SAFETY.md`](docs/SAFETY.md)
+- [`docs/TOOLS.md`](docs/TOOLS.md), [`docs/PRD.md`](docs/PRD.md), [`docs/TIERED_PLAN.md`](docs/TIERED_PLAN.md), [`docs/SAFETY.md`](docs/SAFETY.md), [`docs/gaps.md`](docs/gaps.md)
+
+Last reviewed: 2026-12-26
 
 ## Install
 
@@ -84,7 +86,7 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 - **Pagination:** Configurable page size (`10`, `25`, `50`, `100` in UI; `--page <N> --page-size <N>` in CLI) with `<< First`, `< Prev`, `Page X / Y`, `Next >`, `Last >>`.
 - **Export (`CSV`, `MD`, `TXT`, `JSON`):** One-click export buttons in `wincraft-app` (`exports/<dataset>_<timestamp>.<ext>`) and `--export <path>` on any CLI verb.
 
-## 59 MCP Tools (`wincraft mcp` on stdio)
+## 60 MCP Tools (`wincraft mcp` on stdio)
 
 | Domain | Tools |
 |---|---|
@@ -117,9 +119,9 @@ Every collection output in both the L3 `wincraft-app` desktop UI and the L2 `win
 | WinOps parity batch (`win_sys_query`, `win_proc_mgmt`, `win_env_vars`, `win_firewall`, `win_acl`, `win_task_admin`, `win_reg_admin`, `win_event_admin`, `win_apps`, `win_accounts`, `win_json`) | Implemented | PowerShell CIM/Get-*/cmdlets and native exes (icacls, schtasks, reg, wevtutil, net); read-only ops free, mutating ops confirm-gated and read-only blocked; CLI `admin --area <area> --op <op> ...` and `json --op ...`. Not ported from winops: Docker container exec/cp (docker-mcp), LLM `agentic_*` workflows, `expand_cab` (use `win_fs_archive_extract` on cab via tar.exe when libarchive supports it, untested) |
 | File/dir/search ops from filesystem-mcp (`win_fs_file`, `win_fs_dir`, `win_fs_search`) | Implemented | Read/write/edit/delete/move/copy/info/lines/head/tail/read_multiple/append/touch/undo_edit/lock_status; list/create/remove/tree/find_empty/copy_tree/move_directory; count_pattern/grep_regex/search_files/compare_files (unified diff)/extract_log_lines/find_todos/find_symbols/validate_json/validate_config/run_linter/analyze_project. Atomic LF writes (temp + rename), per-path lock, `.bak` before write/edit; mutating ops confirm-gated; CLI `wincraft file|dir|search --op ...`; `fs-grep --regex` |
 | FileOps UI + remaining filesystem-mcp ops (compress/decompress, run_linter, validate_config) | Partial | File/dir/search ops reachable through Ctrl+K palette forms. `win_fs_compress` covers compress/decompress. `validate_config` handles `.json` and `.toml`; YAML returns explicit unsupported. `run_linter` runs ruff/py_compile for `.py` and biome for `.ts`/`.js` when those tools are on PATH; `.rs` is skipped so the op stays read-only. FileOps Search Text has a Regex checkbox. |
-| Shell console (`win_shell_powershell`, `win_shell_cmd`) | Implemented | Page 12 Shell Console (ported from winops `winops_cmd`: PowerShell or cmd, working dir, timeout 1-300 s, Run locked until Confirm is armed), CLI `wincraft shell --shell powershell|cmd --command ... --confirm`, timeout kill, truncated stdout/stderr, exit code (PowerShell or cmd, working dir, timeout 1-300 s, Run locked until Confirm is armed), CLI `wincraft shell --shell powershell|cmd --command ... --confirm`, timeout kill, truncated stdout/stderr, exit code |
+| Shell console (`win_shell_powershell`, `win_shell_cmd`) | Implemented | Page 13 Shell Console (ported from winops `winops_cmd`: PowerShell or cmd, working dir, timeout 1-300 s, Run locked until Confirm is armed), CLI `wincraft shell --shell powershell|cmd --command ... --confirm`, timeout kill, truncated stdout/stderr, exit code |
 | File metadata (`win_fs_get/set_attributes`, `win_fs_get/set_dates`) | Implemented | Win32 attributes and created/modified/accessed timestamps (RFC 3339), CLI `fs-attributes` / `fs-dates`, mutating forms confirm-gated; UI via Ctrl+K palette forms |
-| L3 egui 17-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: nav rail with Sidebar / Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, MFT Treemap (Page 11), Shell Console (Page 12), Settings (Page 13), FAR Commander (Page 14), Folder Rename (Page 15), Folder Sync (Page 16), Editor & Viewer (Page 17); every MCP tool mapped in `COVERAGE` (tested) |
+| L3 egui 18-page workstation on `craft-biz-ui` suite shell | Implemented | `SuiteApp` frame: collapsible sidebar groups (Overview, Host, Files, System, Workstation), Button bar / None switch, 11 interface themes (skins), menu bar with Commands + Safety menus, tabbed Help Center (embedded HELP.md + docs), Ctrl+K palette with tool forms, shared chat dock, Ctrl+wheel zoom, persisted `ui.json` settings; Cards default, List / JSON, Dashboard (Page 1: hero, KPIs, action buttons), Host & Disks (Page 2), MFT Treemap (Page 12), Shell Console (Page 13), Settings (Page 14), FAR Commander (Page 15), Folder Rename (Page 16), Folder Sync (Page 17), Editor & Viewer (Page 18); every MCP tool mapped in `COVERAGE` (tested) |
 | Welcome overlay + Settings view | Implemented | First-run welcome (3 starter actions, persisted startup preference in `welcome.json`); Page 13 Settings (safety toggles, default view, folders, LLM/MCP facts, startup) is the Edit > Preferences target |
 | App language (DE/EN) | Partial | Suite chrome and WinCraft nav, menus, top bar, settings, welcome are German/English; the 7-locale `craft-i18n` TSV catalogs (`i18n/*.tsv`, craft-gates `i18n`) are not cut yet - remaining view body labels are English |
 | CPU audit + thermals | Implemented | v0.2.0: `win_cpu_audit`, `win_thermal_status`, Page 3 |
