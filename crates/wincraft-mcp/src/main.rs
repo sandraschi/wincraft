@@ -72,7 +72,7 @@ enum Verb {
     Status,
     /// Probe native Restart Manager FFI, Windows system tools, and Sysinternals cache
     Doctor,
-    /// List all 28 MCP tools and their safety metadata
+    /// List all 60 MCP tools and their safety metadata
     Tools,
     /// List logical disk volumes (A:..Z:) via Win32 GetDiskFreeSpaceExW
     DiskList,
@@ -85,7 +85,7 @@ enum Verb {
         #[arg(long, default_value_t = 50)]
         limit: usize,
     },
-    /// Map TCP/UDP ports to owning PIDs and correlate with fleet WEBAPP_PORTS.md
+    /// Map TCP/UDP ports to owning PIDs (with optional port-table correlation)
     PortMap {
         #[arg(long)]
         port: Option<u16>,
@@ -1716,6 +1716,258 @@ mod tests {
                     && args.recursive
                     && args.search_pattern.as_deref() == Some("something")
         ));
+    }
+
+    #[test]
+    fn every_catalog_tool_has_valid_schema_and_is_known_to_parser() {
+        let opts = ExecOptions::default();
+        let list_req = json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/list"
+        });
+        let list_resp = handle_rpc_request(&list_req, &opts).unwrap_or_default();
+        let tools = list_resp
+            .pointer("/result/tools")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(tools.len(), 60);
+
+        for tool in &tools {
+            let name = tool.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let desc = tool
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let schema_type = tool
+                .pointer("/inputSchema/type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            assert!(!name.is_empty(), "tool missing name: {tool}");
+            assert!(!desc.is_empty(), "tool {name} missing description");
+            assert_eq!(schema_type, "object", "tool {name} schema must be object");
+
+            if let Err(err) = parse_mcp_tool_call(name, &json!({})) {
+                assert!(
+                    !err.contains("Unknown MCP tool"),
+                    "catalog tool {name} is not wired in parse_mcp_tool_call: {err}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mcp_ping_prompts_resources_and_notifications() {
+        let opts = ExecOptions::default();
+
+        // Notification (no id) must return None
+        let notif = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+        assert!(handle_rpc_request(&notif, &opts).is_none());
+
+        // ping
+        let ping = handle_rpc_request(
+            &json!({"jsonrpc": "2.0", "id": 11, "method": "ping"}),
+            &opts,
+        )
+        .unwrap_or_default();
+        assert!(ping.get("result").is_some());
+
+        // prompts/list
+        let prompts = handle_rpc_request(
+            &json!({"jsonrpc": "2.0", "id": 12, "method": "prompts/list"}),
+            &opts,
+        )
+        .unwrap_or_default();
+        assert!(prompts
+            .pointer("/result/prompts")
+            .and_then(|v| v.as_array())
+            .map(|a| !a.is_empty())
+            .unwrap_or(false));
+
+        // resources/list
+        let resources = handle_rpc_request(
+            &json!({"jsonrpc": "2.0", "id": 13, "method": "resources/list"}),
+            &opts,
+        )
+        .unwrap_or_default();
+        assert!(resources
+            .pointer("/result/resources")
+            .and_then(|v| v.as_array())
+            .map(|a| !a.is_empty())
+            .unwrap_or(false));
+
+        // Unknown method returns JSON-RPC error
+        let unknown = handle_rpc_request(
+            &json!({"jsonrpc": "2.0", "id": 14, "method": "no/such/method"}),
+            &opts,
+        )
+        .unwrap_or_default();
+        assert!(unknown.get("error").is_some());
+    }
+
+    #[test]
+    fn mcp_tools_call_read_and_sandboxed_file_roundtrip() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let opts = ExecOptions {
+            read_only: false,
+            root: Some(tmp.path().to_path_buf()),
+            ..ExecOptions::default()
+        };
+
+        let call = |id: u64, name: &str, args: Value| -> Value {
+            handle_rpc_request(
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "tools/call",
+                    "params": { "name": name, "arguments": args }
+                }),
+                &opts,
+            )
+            .unwrap_or_default()
+        };
+
+        // win_doctor & win_disk_list
+        let doc = call(20, "win_doctor", json!({}));
+        assert_eq!(doc.pointer("/result/isError"), Some(&json!(false)));
+
+        let disks = call(21, "win_disk_list", json!({}));
+        assert_eq!(disks.pointer("/result/isError"), Some(&json!(false)));
+
+        // win_fs_file write -> read -> edit -> undo inside TempDir
+        let file_path = tmp.path().join("hello.txt");
+        let path_str = file_path.to_string_lossy().to_string();
+
+        let wr = call(
+            22,
+            "win_fs_file",
+            json!({"operation": "write_file", "path": path_str, "content": "alpha\nbeta\n", "confirm": true}),
+        );
+        assert_eq!(
+            wr.pointer("/result/isError"),
+            Some(&json!(false)),
+            "write_file: {wr}"
+        );
+
+        let rd = call(
+            23,
+            "win_fs_file",
+            json!({"operation": "read_file", "path": file_path.to_string_lossy()}),
+        );
+        assert_eq!(rd.pointer("/result/isError"), Some(&json!(false)));
+        let rd_text = rd
+            .pointer("/result/content/0/text")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        assert!(rd_text.contains("alpha"));
+
+        let ed = call(
+            24,
+            "win_fs_file",
+            json!({"operation": "edit_file", "path": file_path.to_string_lossy(), "old_string": "beta", "new_string": "gamma", "confirm": true}),
+        );
+        assert_eq!(ed.pointer("/result/isError"), Some(&json!(false)));
+
+        // win_fs_dir list_directory + win_fs_search count + win_json validate
+        let dir = call(
+            25,
+            "win_fs_dir",
+            json!({"operation": "list_directory", "path": tmp.path().to_string_lossy()}),
+        );
+        assert_eq!(dir.pointer("/result/isError"), Some(&json!(false)));
+
+        let srch = call(
+            26,
+            "win_fs_search",
+            json!({"operation": "count_pattern", "path": file_path.to_string_lossy(), "pattern": "gamma"}),
+        );
+        assert_eq!(
+            srch.pointer("/result/isError"),
+            Some(&json!(false)),
+            "count_pattern: {srch}"
+        );
+
+        let jpath = tmp.path().join("sample.json");
+        let _ = std::fs::write(&jpath, r#"{"ok": true, "n": 42}"#);
+        let jval = call(
+            27,
+            "win_json",
+            json!({"operation": "validate", "path": jpath.to_string_lossy()}),
+        );
+        assert_eq!(jval.pointer("/result/isError"), Some(&json!(false)));
+    }
+
+    #[test]
+    fn mcp_tools_call_safety_gates_refuse_unconfirmed_and_readonly() {
+        let Ok(tmp) = tempfile::tempdir() else {
+            return;
+        };
+        let opts = ExecOptions {
+            read_only: false,
+            root: Some(tmp.path().to_path_buf()),
+            ..ExecOptions::default()
+        };
+        let ro_opts = ExecOptions {
+            read_only: true,
+            root: Some(tmp.path().to_path_buf()),
+            ..ExecOptions::default()
+        };
+
+        let call_with = |o: &ExecOptions, id: u64, name: &str, args: Value| -> Value {
+            handle_rpc_request(
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "tools/call",
+                    "params": { "name": name, "arguments": args }
+                }),
+                o,
+            )
+            .unwrap_or_default()
+        };
+
+        // Unconfirmed mutations must return isError=true
+        let reap = call_with(&opts, 30, "win_weeder_reap", json!({"pid": 999999}));
+        assert_eq!(reap.pointer("/result/isError"), Some(&json!(true)));
+
+        let shell = call_with(&opts, 31, "win_shell_cmd", json!({"command": "echo hi"}));
+        assert_eq!(shell.pointer("/result/isError"), Some(&json!(true)));
+
+        let hklm = call_with(
+            &opts,
+            32,
+            "win_reg_write",
+            json!({"path": "HKLM\\SOFTWARE\\Test", "name": "x", "value": "1", "confirm": true}),
+        );
+        assert_eq!(hklm.pointer("/result/isError"), Some(&json!(true)));
+
+        let fpath = tmp.path().join("blocked.txt");
+        let unconfirmed_write = call_with(
+            &opts,
+            33,
+            "win_fs_file",
+            json!({"operation": "write_file", "path": fpath.to_string_lossy(), "content": "x"}),
+        );
+        assert_eq!(
+            unconfirmed_write.pointer("/result/isError"),
+            Some(&json!(true))
+        );
+
+        // Read-only mode must refuse even confirmed writes
+        let ro_write = call_with(
+            &ro_opts,
+            34,
+            "win_fs_file",
+            json!({"operation": "write_file", "path": fpath.to_string_lossy(), "content": "x", "confirm": true}),
+        );
+        assert_eq!(ro_write.pointer("/result/isError"), Some(&json!(true)));
+
+        // Unknown tool must return isError=true
+        let unknown = call_with(&opts, 35, "win_does_not_exist", json!({}));
+        assert_eq!(unknown.pointer("/result/isError"), Some(&json!(true)));
     }
 }
 
