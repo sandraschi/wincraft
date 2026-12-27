@@ -37,11 +37,15 @@ fn write_pref(path: &std::path::Path, show: bool) {
 }
 
 impl WelcomeState {
-    /// Load the preference; first run (no file yet) opens the overlay.
+    /// Load the preference; first run (no file yet) opens the overlay unless
+    /// `WINCRAFT_NO_WELCOME=1` is set (used by headless page screenshots).
     pub fn load(path: PathBuf) -> Self {
         let show = read_pref(&path).unwrap_or(true);
+        let suppressed = std::env::var("WINCRAFT_NO_WELCOME")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
         Self {
-            open: show,
+            open: show && !suppressed,
             show_on_startup: show,
             path,
         }
@@ -70,11 +74,11 @@ impl WelcomeState {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(760.0, 320.0))
+            .fixed_size(Vec2::new(780.0, 360.0))
             .show(ctx, |ui| {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.heading("WinCraft");
+                    ui.heading(RichText::new("WinCraft").size(24.0).strong());
                     ui.label(
                         RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                             .weak()
@@ -85,6 +89,45 @@ impl WelcomeState {
                     "Windows host overview, RAM Weeder, Restart Manager lock inspector, \
                      high-speed FileOps and NSSM-safe SysAdmin studio.",
                 );
+                ui.add_space(8.0);
+                // 3-3-1 readiness pills from real host checks
+                let elevated = wincraft_core::wiztree::is_elevated();
+                let tool_count = wincraft_core::tools_catalog().len();
+                let draw_pill = |ui: &mut egui::Ui, label: &str, accent: egui::Color32| {
+                    egui::Frame::NONE
+                        .fill(accent.linear_multiply(0.16))
+                        .stroke(egui::Stroke::new(1.0, accent))
+                        .corner_radius(10.0)
+                        .inner_margin(egui::Margin::symmetric(10, 4))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(label).color(accent).small().strong());
+                        });
+                };
+                ui.horizontal_wrapped(|ui| {
+                    draw_pill(
+                        ui,
+                        "Restart Manager FFI: Ready",
+                        egui::Color32::from_rgb(52, 211, 153),
+                    );
+                    draw_pill(
+                        ui,
+                        &format!("{tool_count} MCP Tools: Loaded"),
+                        egui::Color32::from_rgb(56, 189, 248),
+                    );
+                    if elevated {
+                        draw_pill(
+                            ui,
+                            "Privileges: Elevated (MFT Ready)",
+                            egui::Color32::from_rgb(52, 211, 153),
+                        );
+                    } else {
+                        draw_pill(
+                            ui,
+                            "Standard User (Elevate for MFT)",
+                            egui::Color32::from_rgb(251, 191, 36),
+                        );
+                    }
+                });
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);

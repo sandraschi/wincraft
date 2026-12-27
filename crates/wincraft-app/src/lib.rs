@@ -1543,13 +1543,13 @@ impl WinCraftApp {
             };
             badge(
                 ui,
-                &format!("🖴 {disks_count} Volumes (peak {max_disk_pct:.1}%)"),
+                &format!("Volumes: {disks_count} (peak {max_disk_pct:.1}%)"),
                 disk_color,
                 Color32::from_rgb(20, 30, 42),
             );
             badge(
                 ui,
-                &format!("⚡ {procs_count} Processes"),
+                &format!("Processes: {procs_count}"),
                 Color32::from_rgb(56, 189, 248),
                 Color32::from_rgb(17, 28, 44),
             );
@@ -1560,7 +1560,7 @@ impl WinCraftApp {
             };
             badge(
                 ui,
-                &format!("🧹 Weeder: {weeder_count} orphans ({weeder_mb:.1} MB)"),
+                &format!("Weeder: {weeder_count} orphans ({weeder_mb:.1} MB)"),
                 weeder_color,
                 Color32::from_rgb(28, 25, 18),
             );
@@ -1571,28 +1571,28 @@ impl WinCraftApp {
             };
             badge(
                 ui,
-                &format!("🛣 Dead PATH entries: {dead_path_count}"),
+                &format!("Dead PATH: {dead_path_count}"),
                 path_color,
                 Color32::from_rgb(22, 27, 36),
             );
             if self.opts.read_only {
                 badge(
                     ui,
-                    "🛡 READ-ONLY LOCKED",
+                    "READ-ONLY LOCKED",
                     Color32::from_rgb(251, 191, 36),
                     Color32::from_rgb(45, 30, 12),
                 );
             } else if self.arm_confirm {
                 badge(
                     ui,
-                    "⚠ MUTATIONS ARMED (confirm=true)",
+                    "MUTATIONS ARMED (confirm=true)",
                     Color32::from_rgb(248, 113, 113),
                     Color32::from_rgb(48, 18, 22),
                 );
             } else {
                 badge(
                     ui,
-                    "🛡 SAFE MODE (confirm=false)",
+                    "SAFE MODE (confirm=false)",
                     Color32::from_rgb(52, 211, 153),
                     Color32::from_rgb(14, 36, 28),
                 );
@@ -5837,7 +5837,7 @@ impl SuiteApp for WinCraftApp {
             }
             WelcomeAction::EnterWorkspace | WelcomeAction::None => {}
         }
-        if self.show_kpi_ribbon {
+        if self.show_kpi_ribbon && self.page != Page::Dashboard {
             self.render_kpi_ribbon(ui);
             ui.separator();
         }
