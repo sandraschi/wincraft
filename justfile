@@ -3,7 +3,10 @@ set shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 default:
     @just --list
 
-ci: fmt clippy test smoke
+ci: fmt clippy test smoke gates
+
+gates:
+    uv run python ../mcp-central-docs/scripts/craft-gates.py all --app-root .
 
 fmt:
     cargo fmt --all -- --check

@@ -1,0 +1,141 @@
+# German catalog for WinCraft (machine translation, unreviewed - see docs/i18n.md).
+# Includes stable @id rows for commands plus English-keyed UI literal rows.
+@id	language.name	Deutsch
+@id	product.name	WinCraft
+@id	product.tagline	Reines Rust-Studio für Windows-Diagnose, FileOps, FAR Commander und NSSM-sichere Systemverwaltung
+@id	win_status	Host summary: version, read-only state, disk volumes, process count, and PATH health.
+@id	win_doctor	Verify native Restart Manager FFI, Windows admin binaries (sc, reg, wevtutil, robocopy), and Sysinternals cache.
+@id	win_disk_list	List logical disk volumes (A:..Z:) with free/used/total GB via Win32 GetDiskFreeSpaceExW.
+@id	win_env_audit	Audit PATH environment variable for dead/missing directories and duplicate entries.
+@id	win_proc_list	List running Windows processes sorted by memory usage with protected-process classification.
+@id	win_port_map	Map active TCP/UDP ports to owning PIDs and correlate with fleet WEBAPP_PORTS.md assignments.
+@id	win_weeder_scan	Scan for orphaned cargo test binaries, stale headless engines, and runaway workers holding RAM.
+@id	win_weeder_reap	Terminate a non-protected process by PID (requires confirm=true; refuses protected system processes).
+@id	win_lock_inspect	Who locks this file or directory? Queries Windows Restart Manager (rstrtmgr.dll) for locking PIDs.
+@id	win_fs_list	List directory contents with depth control, sizes, and modified timestamps.
+@id	win_fs_du	Fast recursive directory disk usage breakdown + top file extensions.
+@id	win_fs_large	Find largest files exceeding a byte threshold (optionally skipping build dirs).
+@id	win_fs_dups	3-stage streaming duplicate file detector (size -> 4KB SHA-256 prefix -> full 64KB streaming SHA-256).
+@id	win_fs_hash	Compute streaming FIPS 180-4 SHA-256 digest and byte size of a file.
+@id	win_fs_grep	Search text files for a substring (or regex when regex=true) while skipping binary files and build directories.
+@id	win_fs_backup_write	Write a file safely with mandatory timestamped .bak backup creation if the file exists (confirm=true).
+@id	win_fs_undo_backup	Restore the most recent .bak backup for a file (confirm=true).
+@id	win_fs_archive_inspect	Inspect entries and compression ratios inside a .zip archive.
+@id	win_fs_archive_create	Create a deflated .zip archive from a file or directory (confirm=true).
+@id	win_svc_list	List Windows services with state and PID.
+@id	win_svc_control	Start, stop, or restart a Windows service via sc.exe with NSSM-safe detection (confirm=true).
+@id	win_startup_list	List Windows startup autorun entries across HKCU/HKLM Run keys and Startup folders.
+@id	win_task_list	List Windows Scheduled Tasks via schtasks.
+@id	win_reg_read	Read values and subkeys from a Windows Registry key.
+@id	win_reg_write	Write an HKCU Registry value after exporting a timestamped .reg backup (confirm=true).
+@id	win_event_tail	Query recent critical/error/warning events from a Windows Event Log channel.
+@id	win_cpu_audit	Audit running processes for unauthorized CPU hogs, suspicious volatile paths, and known crypto miner signatures.
+@id	win_thermal_status	Query host CPU load percentage, core topology, clock speeds, and thermal throttle heuristics.
+@id	win_mft_search	Sub-second NTFS Master File Table (MFT) wildcard file search across single or all fixed drives.
+@id	win_disk_usage	Fast MFT-based disk space consumption summary, top largest files, and extension breakdown.
+@id	win_treemap	Generate self-contained interactive D3.js hierarchical cushion treemap HTML.
+@id	win_shell_powershell	Run a PowerShell command (working directory, timeout 1-300 s, stdin, truncated stdout/stderr, exit code). Requires confirm=true.
+@id	win_shell_cmd	Run a cmd.exe command (working directory, timeout 1-300 s, stdin, truncated stdout/stderr, exit code). Requires confirm=true.
+@id	win_fs_get_attributes	Read NTFS attributes (readonly, hidden, system, archive, temporary, offline, encrypted) plus type and size of a file or directory.
+@id	win_fs_set_attributes	Set named NTFS attributes (true sets, false clears; unnamed attributes are preserved). Requires confirm=true.
+@id	win_fs_get_dates	Read created, modified and accessed timestamps (RFC 3339 UTC) of a file or directory.
+@id	win_fs_set_dates	Set created, modified and/or accessed timestamps (RFC 3339 or 'YYYY-MM-DD HH:MM:SS' local). Requires confirm=true.
+@id	win_fs_file	Portmanteau file_ops: read_file, write_file, edit_file, delete_file, move_file, copy_file, file_exists, get_file_info, read_file_lines, read_multiple_files, head_file, tail_file, append_file, touch_file, undo_edit, lock_status. Atomic LF-normalised writes with .bak; mutating operations require confirm=true.
+@id	win_fs_dir	Portmanteau dir_ops: list_directory, create_directory, remove_directory, directory_tree, find_empty_directories, copy_tree, move_directory. Mutating operations require confirm=true.
+@id	win_fs_search	Portmanteau search_ops: count_pattern, grep_regex, search_files (filename glob), compare_files (unified diff), extract_log_lines, find_todos, find_symbols, validate_json, validate_config, run_linter, analyze_project.
+@id	win_fs_link	FAR-derived link operations: create_link (hard, symlink or NTFS junction), read_link, delete_link (removes the link only), link_info (kind, nlink, link_target), find_hardlinked (files grouped by volume serial + file index). Mutating operations require confirm=true.
+@id	win_fs_multi_rename	FAR/BRU multi-rename: find/replace (regex, {n}/{date}/{time}/{parent}), prefix/suffix, case, folders, dry_run preview (default true), undo sidecar. Applying (dry_run=false) requires confirm=true; swaps use staging; conflicts refuse the batch.
+@id	win_fs_split	Split a file into numbered parts (<name>.part001...) or combine parts back into one file. Requires confirm=true; overwrite=true allows replacing existing parts/destination.
+@id	win_fs_hex	Hex + ASCII dump of up to 4096 bytes at an offset (FAR hex viewer backend).
+@id	win_fs_compare_trees	Compare two directory trees by size, mtime or SHA-256: only_in_left/right orphans, different (newer_left/newer_right), identical; include/exclude globs and mtime slack.
+@id	win_fs_sync	Sync two folders: update (copy left->right, keep right extras), mirror (make right match left, deletions listed first), or two_way (copy newer both ways, skip same-time conflicts). dry_run defaults true; applying requires confirm=true and writes a .bak before overwrite/delete.
+@id	win_fs_archive_extract	Extract an archive: ZIP natively (path-traversal guarded, overwrite flag), RAR/7z/tar through 7z.exe when installed else Windows tar.exe (bsdtar). Requires confirm=true.
+@id	win_fs_archive_list	List archive entries: ZIP natively (names, sizes, compression); RAR/7z/tar via 7z.exe -slt when installed else tar.exe -tf (names only).
+@id	win_fs_compress	Compress or decompress a path: zip (native create/extract) or tar/gztar (Windows tar.exe). overwrite required to replace an existing destination. Requires confirm=true.
+@id	win_json	JSON utilities: read (summary + value if small), validate, format, write, patch (RFC 7386 merge patch), extract_from_text. write/patch are confirm-gated and use atomic .bak writes.
+@id	win_sys_query	Host queries: info (OS/CPU/RAM/uptime), memory, network adapters, performance counters snapshot, health checks, test_port (TCP connect + latency), wmi_query (WQL via CIM).
+@id	win_proc_mgmt	Process management: info (PID details: command line, exe, parent), resources (top processes by CPU/memory), kill (confirm-gated, protected allowlist via the RAM Weeder guard).
+@id	win_env_vars	Environment variables: list, get, set, delete for user or machine scope. set/delete require confirm=true.
+@id	win_firewall	Windows Firewall rules (list with filter, add, delete) and network diagnostics (ipconfig, route, DNS servers). add/delete require confirm=true.
+@id	win_acl	NTFS permissions via icacls: get, grant, revoke, inheritance (enable/disable/remove). Mutating ops require confirm=true.
+@id	win_task_admin	Scheduled task management via schtasks: create (ONCE/DAILY/WEEKLY/MONTHLY/HOURLY/ONLOGON/ONSTART/ONIDLE), delete, run. Requires confirm=true. Listing stays in win_task_list.
+@id	win_reg_admin	Registry administration: list_keys, delete (value or key), export to .reg, import from .reg. Mutating ops require confirm=true.
+@id	win_event_admin	Event logs: query (channel, level, provider, limit), list_channels, export .evtx, clear (optional backup path). export/clear require confirm=true.
+@id	win_apps	Installed programs: list (uninstall registry keys, filter, limit) and uninstall (runs the registered QuietUninstallString/UninstallString via cmd in the background). Uninstall requires confirm=true.
+@id	win_accounts	Local users and groups via net.exe: list_users, list_groups, group_members, add_user, remove_user, set_password, manage_group (add/remove). Mutating ops require confirm=true.
+ui	#️⃣ SHA-256	#️⃣ SHA-256
+ui	Agentic MCP	Agenten-MCP
+ui	Alle Volumes	Alle Volumes
+ui	Alle markieren	Alle markieren
+ui	Als Admin starten	Als Admin starten
+ui	Aus Auswahl	Aus Auswahl
+ui	Autoruns, Scheduled Tasks, Registry & Event Logs	Autostart, Aufgabenplanung, Registry & Ereignisprotokolle
+ui	Beide neu laden	Beide neu laden
+ui	Clear queue	Warteschlange leeren
+ui	Confirm nicht aktiv	Bestätigung nicht aktiv
+ui	Disks, processes, Weeder scan	Laufwerke, Prozesse, Weeder-Scan
+ui	Enter workspace	Arbeitsbereich öffnen
+ui	FAR Commander	FAR Commander
+ui	Find next	Weitersuchen
+ui	Get Started, Usage, Tips, Safety	Erste Schritte, Nutzung, Tipps, Sicherheit
+ui	Jump L	Sprung L
+ui	Jump R	Sprung R
+ui	LLM & Settings	LLM & Einstellungen
+ui	Last ⏭	Letzte ⏭
+ui	MFT Treemap	MFT-Treemap
+ui	Marken löschen	Markierungen löschen
+ui	Neu laden	Neu laden
+ui	Next ▶	Weiter ▶
+ui	Open selected	Auswahl öffnen
+ui	Pane paths	Fensterpfade
+ui	Pick a starting point	Startpunkt wählen
+ui	Pin marked	Markierte anheften
+ui	Pin selection	Auswahl anheften
+ui	Ports & Active Connections	Ports & aktive Verbindungen
+ui	Preview sync	Sync-Vorschau
+ui	Quick Actions	Schnellaktionen
+ui	Scan Listening Ports	Lauschende Ports scannen
+ui	Shell Console	Shell-Konsole
+ui	Show this welcome on startup	Willkommensbildschirm beim Start zeigen
+ui	Sub-second disk usage and treemap	Blitzschnelle Speicheranalyse und Treemap
+ui	Windows Services & NSSM-Safe Controller	Windows-Dienste & NSSM-sichere Steuerung
+ui	⏮ First	⏮ Erste
+ui	⏹ Stop	⏹ Stopp
+ui	▶ Start	▶ Start
+ui	◀ Prev	◀ Zurück
+ui	⚙ Query Services	⚙ Dienste abfragen
+ui	⚡ Scan MFT Drive	⚡ MFT-Laufwerk scannen
+ui	⚡ Scan Processes	⚡ Prozesse scannen
+ui	✕ Clear	✕ Leeren
+ui	⬆️ Zoom Out to Root	⬆️ Zum Stamm herauszoomen
+ui	🌐 Open HTML Brochure	🌐 HTML-Broschüre öffnen
+ui	🌐 Open Interactive D3 in Browser	🌐 Interaktive D3-Ansicht im Browser öffnen
+ui	🌡 Query Host Thermals	🌡 Host-Temperaturen abfragen
+ui	🐘 Find Largest Files	🐘 Größte Dateien finden
+ui	📂 Browse	📂 Durchsuchen
+ui	📂 List Directory	📂 Verzeichnis auflisten
+ui	📂 Open Exports Folder	📂 Export-Ordner öffnen
+ui	📂 Reveal in Explorer	📂 Im Explorer anzeigen
+ui	📊 Disk Usage (DU)	📊 Speicherverbrauch (DU)
+ui	📋 Copy Path	📋 Pfad kopieren
+ui	📖 Open PDF Brochure	📖 PDF-Broschüre öffnen
+ui	📚 Open EPUB Brochure	📚 EPUB-Broschüre öffnen
+ui	📜 Tail System Event Log	📜 System-Ereignisprotokoll anzeigen
+ui	🔄 Restart (sc.exe)	🔄 Neustart (sc.exe)
+ui	🔍 Large Files	🔍 Große Dateien
+ui	🔍 Search Text	🔍 Text suchen
+ui	🔍 Zoom In	🔍 Hineinzoomen
+ui	🔎 Filter Owning PID	🔎 Nach Eigentümer-PID filtern
+ui	🔎 Filter PID	🔎 Nach PID filtern
+ui	🔑 Read Key	🔑 Schlüssel lesen
+ui	🔒 Inspect Locks	🔒 Sperren prüfen
+ui	🔒 Who Locks This?	🔒 Wer sperrt diese Datei?
+ui	🔥 Run CPU Hogger Audit	🔥 CPU-Last-Prüfung starten
+ui	🗂 Cards (Default)	🗂 Karten (Standard)
+ui	🚀 List Startup Autoruns	🚀 Autostart-Einträge auflisten
+ui	🧬 Duplicates	🧬 Duplikate
+ui	🧬 Find Duplicates (3-Stage SHA-256)	🧬 Duplikate finden (3-Stufen-SHA-256)
+ui	🧹 Reap PID	🧹 PID beenden
+ui	🧹 Reap Rogue PID	🧹 Ausreißer-PID beenden
+ui	🧹 Run Weeder Scan	🧹 Weeder-Scan starten
+ui	🩺 Re-run Doctor	🩺 Doctor erneut ausführen

@@ -1,0 +1,5 @@
+[app]
+name = "wincraft"
+crate_ui = "wincraft-app"
+key_model = "english"
+locales_offered = ["en", "de"]
