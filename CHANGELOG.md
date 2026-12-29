@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Added
 - Dashboard landing page with a welcome hero, live KPI tiles, color-coded volume progress bars with FileOps/Treemap shortcuts, and quick-start buttons. Host & Disks stays as its own page. Sidebar pages sit in collapsible groups: Overview, Host, Files, System, Workstation (`craft-biz` / `craft-biz-ui` bumped to `v0.3.11`).
 - End-to-end JSON-RPC test suite in `wincraft-mcp` verifying all 60 catalog tool schemas, parser wiring, `ping`/`prompts/list`/`resources/list`/notifications, sandboxed `tools/call` file/dir/search/json roundtrips, and confirm-gate / `--read-only` refusals.

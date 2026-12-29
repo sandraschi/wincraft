@@ -4675,7 +4675,7 @@ dependencies = [
 
 [[package]]
 name = "wincraft-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "craft-biz",
  "craft-biz-ui",
@@ -4689,7 +4689,7 @@ dependencies = [
 
 [[package]]
 name = "wincraft-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "csv",
@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "wincraft-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clap",
  "serde",
