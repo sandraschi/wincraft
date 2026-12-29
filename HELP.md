@@ -1,7 +1,7 @@
 # WinCraft Help & Operator Guide
 
-**Parent Hub:** [RUST_ARTCRAFT_STANDARD.md](../../mcp-central-docs/standards/rust-artcraft/RUST_ARTCRAFT_STANDARD.md)  
-**Standard Reference:** [CRAFT_MENU_BAR_STANDARD.md](../../mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md)
+**Parent Hub:** `mcp-central-docs/standards/rust-artcraft/RUST_ARTCRAFT_STANDARD.md`  
+**Standard Reference:** `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`
 
 ---
 
