@@ -708,6 +708,7 @@ pub struct WinCraftApp {
     cmd_archive_dest: String,
     cmd_archive_out: Option<Value>,
     cmd_active_left: bool,
+    cmd_pane_split: f32,
     cmd_mkdir_open: bool,
     cmd_mkdir_name: String,
     telemetry: live_telemetry::TelemetryHistory,
@@ -881,6 +882,7 @@ impl Default for WinCraftApp {
             cmd_archive_dest: String::new(),
             cmd_archive_out: None,
             cmd_active_left: true,
+            cmd_pane_split: 0.5,
             cmd_mkdir_open: false,
             cmd_mkdir_name: String::new(),
             telemetry: live_telemetry::TelemetryHistory::default(),
@@ -3365,10 +3367,8 @@ impl WinCraftApp {
                 }
             }
         });
-        ui.columns(2, |cols| {
-            self.render_commander_pane(&mut cols[0], true);
-            self.render_commander_pane(&mut cols[1], false);
-        });
+        ui.add_space(4.0);
+        self.render_commander_dual_panes(ui);
         if !self.cmd_msg.is_empty() {
             ui.separator();
             ui.label(RichText::new(&self.cmd_msg).monospace().strong());

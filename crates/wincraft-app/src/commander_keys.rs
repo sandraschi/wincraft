@@ -538,6 +538,122 @@ impl WinCraftApp {
             }
         });
     }
+
+    /// Render the Left and Right FAR Commander panes side-by-side inside
+    /// optically separated bordered frames with a draggable vertical divider
+    /// (double-click resets to 50/50).
+    pub(crate) fn render_commander_dual_panes(&mut self, ui: &mut Ui) {
+        let total_w = ui.available_width().max(360.0);
+        let divider_w = 12.0;
+        let content_w = (total_w - divider_w).max(240.0);
+        let min_pane = 180.0_f32.min(content_w * 0.4);
+        let left_w = (content_w * self.cmd_pane_split).clamp(min_pane, content_w - min_pane);
+        let right_w = (content_w - left_w).max(min_pane);
+
+        let active_border = Color32::from_rgb(56, 189, 248);
+        let idle_border = ui.visuals().widgets.noninteractive.bg_stroke.color;
+        let pane_bg = ui.visuals().extreme_bg_color.linear_multiply(0.45);
+
+        let mut split_delta_x: Option<f32> = None;
+        let mut reset_split = false;
+
+        let divider_rect_cell = ui
+            .horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+
+                // Left pane frame
+                let left_stroke = if self.cmd_active_left {
+                    egui::Stroke::new(1.5, active_border)
+                } else {
+                    egui::Stroke::new(1.0, idle_border)
+                };
+                let left_resp = egui::Frame::NONE
+                    .fill(pane_bg)
+                    .stroke(left_stroke)
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width((left_w - 16.0).max(120.0));
+                            ui.set_max_width((left_w - 16.0).max(120.0));
+                            self.render_commander_pane(ui, true);
+                        });
+                    })
+                    .response;
+
+                // Allocate draggable divider spanning the pane height
+                let pane_h = left_resp.rect.height().max(320.0);
+                let (div_rect, div_resp) = ui.allocate_exact_size(
+                    egui::Vec2::new(divider_w, pane_h),
+                    egui::Sense::click_and_drag(),
+                );
+                let div_resp = div_resp
+                    .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+                    .on_hover_text("Drag to resize panes (double-click to reset 50/50)");
+
+                if div_resp.dragged() {
+                    split_delta_x = Some(div_resp.drag_delta().x);
+                }
+                if div_resp.double_clicked() {
+                    reset_split = true;
+                }
+
+                // Right pane frame
+                let right_stroke = if !self.cmd_active_left {
+                    egui::Stroke::new(1.5, active_border)
+                } else {
+                    egui::Stroke::new(1.0, idle_border)
+                };
+                let right_resp = egui::Frame::NONE
+                    .fill(pane_bg)
+                    .stroke(right_stroke)
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width((right_w - 16.0).max(120.0));
+                            ui.set_max_width((right_w - 16.0).max(120.0));
+                            self.render_commander_pane(ui, false);
+                        });
+                    })
+                    .response;
+
+                let full_h = left_resp.rect.height().max(right_resp.rect.height());
+                let full_div =
+                    egui::Rect::from_min_size(div_rect.min, egui::Vec2::new(divider_w, full_h));
+                (full_div, div_resp.hovered() || div_resp.dragged())
+            })
+            .inner;
+
+        // Paint crisp vertical separator line + centered grip handle
+        let (div_rect, highlighted) = divider_rect_cell;
+        let line_color = if highlighted {
+            active_border
+        } else {
+            idle_border
+        };
+        let cx = div_rect.center().x;
+        ui.painter().line_segment(
+            [
+                egui::Pos2::new(cx, div_rect.top() + 4.0),
+                egui::Pos2::new(cx, div_rect.bottom() - 4.0),
+            ],
+            egui::Stroke::new(if highlighted { 2.5 } else { 1.5 }, line_color),
+        );
+        // Subtle 3-dot grip in the vertical center of the divider
+        let cy = div_rect.center().y;
+        for dy in [-8.0_f32, 0.0, 8.0] {
+            ui.painter()
+                .circle_filled(egui::Pos2::new(cx, cy + dy), 2.0, line_color);
+        }
+
+        if reset_split {
+            self.cmd_pane_split = 0.5;
+        } else if let Some(dx) = split_delta_x {
+            let new_ratio = (left_w + dx) / content_w;
+            self.cmd_pane_split = new_ratio.clamp(0.25, 0.75);
+        }
+    }
 }
 
 #[cfg(test)]
