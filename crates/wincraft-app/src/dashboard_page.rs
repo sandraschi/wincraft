@@ -95,6 +95,8 @@ impl WinCraftApp {
                 {
                     let _ = self.menu_action("file_relaunch_admin");
                 }
+                ui.separator();
+                self.render_auto_refresh_controls(ui);
             });
         });
 
@@ -243,6 +245,32 @@ impl WinCraftApp {
                 });
             });
         });
+
+        // Live CPU/RAM Sparklines card (shown whenever samples exist or auto-refresh is active)
+        if !self.telemetry.cpu_pct.is_empty()
+            || !self.telemetry.ram_pct.is_empty()
+            || self.telemetry.interval != super::live_telemetry::AutoRefreshInterval::Off
+        {
+            ui.add_space(6.0);
+            widgets::card(ui, |ui| {
+                ui.columns(2, |cols| {
+                    super::live_telemetry::render_sparkline(
+                        &mut cols[0],
+                        "CPU Load",
+                        &self.telemetry.cpu_pct,
+                        Color32::from_rgb(56, 189, 248),
+                        42.0,
+                    );
+                    super::live_telemetry::render_sparkline(
+                        &mut cols[1],
+                        "RAM Usage",
+                        &self.telemetry.ram_pct,
+                        Color32::from_rgb(52, 211, 153),
+                        42.0,
+                    );
+                });
+            });
+        }
 
         // Aligned Disk Snapshot card
         if let Some(st) = self.status_json.clone() {

@@ -32,7 +32,20 @@
 - Zero webview, zero Node/Bun runtime, zero open ports.
 - Cards default view switchable to List/Table or raw JSON.
 - Runs on the shared `craft-biz-ui` suite shell: nav rail (Sidebar / Button bar / None), 11 skins plus Dark/Light, DE/EN shell chrome, menu bar, tabbed Help Center, Ctrl+K palette, chat dock, `Ctrl+Wheel` UI zoom (0.6x to 2.5x) and persisted `ui.json` settings.
-- 18 pages in collapsible sidebar groups (Overview, Host, Files, System, Workstation): Dashboard (welcome hero, live KPIs, quick-start buttons), Host & Disks, Processes, Ports, CPU Audit & Thermals, RAM Weeder, High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry, Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings, FAR Commander (dual panes with tabs, sortable columns, marks, link dialog Alt+F6, attributes/dates get+set, multi-rename preview, split/combine, hex viewer, folder compare with copy sync), Folder Rename (preview-first batch rename with prefix/suffix/case/folders/undo), Folder Sync (compare then update/mirror/two-way, deletions listed first), Editor & Viewer (line-number viewer, editor with find/replace, Save and Undo last save). First run shows a welcome overlay with 3 starter actions.
+- 18 pages in collapsible sidebar groups (Overview, Host, Files, System, Workstation): Dashboard (welcome hero, live KPIs, quick-start buttons, live auto-refresh + CPU/RAM sparklines), Host & Disks, Processes, Ports, CPU Audit & Thermals, RAM Weeder, High-Speed FileOps, Who Locks This File?, Services & NSSM, Startup & Registry, Doctor Tools & Brochure, MFT Cushion Treemap, Shell Console, Settings, FAR Commander (dual panes with tabs, sortable columns, marks, F3-F8 function keys, Alt+F1/Alt+F2 drive switchers, link dialog Alt+F6, attributes/dates get+set, multi-rename preview, split/combine, hex viewer, folder compare with copy sync), Folder Rename (preview-first batch rename with prefix/suffix/case/folders/undo), Folder Sync (compare then update/mirror/two-way, deletions listed first), Editor & Viewer (line-number viewer, editor with find/replace, Save and Undo last save). First run shows a welcome overlay with 3 starter actions.
+
+### What is "FAR" in FAR Commander?
+
+**FAR** stands for **File and ARchive Manager** (originally written by Eugene Roshal in 1996, in the lineage of Norton Commander and Midnight Commander). It is the classic Windows "orthodox" dual-pane file manager: two side-by-side folder panels where you navigate and act mostly from the keyboard instead of dragging windows around.
+
+- `Tab` - switch focus between the Left and Right panes
+- `Up` / `Down` - move the cursor; `Enter` opens a folder or views a file; `Backspace` goes up one folder
+- `Space` / `Insert` - mark or unmark files for batch operations
+- `F3` View / `F4` Edit - open the selected file in WinCraft's Editor & Viewer
+- `F5` Copy / `F6` Move - copy or move marked (or selected) items to the opposite pane (requires Confirm gate)
+- `F7` New Folder / `F8` Delete - create a folder or delete marked items (requires Confirm gate)
+- `Alt+F1` / `Alt+F2` - switch drives in the Left or Right pane (or click the drive pills above each pane)
+- Every F-key is also a clickable button on the bar at the top of the FAR Commander page.
 
 ### Command-Line Interface (CLI)
 Run any of the verbs directly with structured formatting:

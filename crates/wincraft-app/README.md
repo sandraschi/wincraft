@@ -36,6 +36,14 @@ Sidebar groups collapse: Overview, Host, Files, System, Workstation.
 - `Ctrl+MouseWheel` / `Ctrl+1` - UI zoom (`0.6x` to `2.5x`) and reset to `100%`
 - Built-in Light/Dark theme switcher with high-contrast styling.
 
+### What is "FAR Commander"?
+
+**FAR** stands for **File and ARchive Manager** (Eugene Roshal's classic 1996 Norton Commander-style dual-pane file manager for Windows). In an orthodox dual-pane manager, one pane is your source folder and the other is your destination, so copying, moving, comparing, and syncing folders takes single keystrokes:
+
+- `Tab` (switch active pane), `Up`/`Down` (move selection), `Enter` (enter folder / view file), `Backspace` (parent folder), `Space`/`Insert` (mark/unmark)
+- `F3` View, `F4` Edit, `F5` Copy to opposite pane, `F6` Move to opposite pane, `F7` New Folder, `F8` Delete (mutating ops require Confirm gate armed)
+- `Alt+F1` / `Alt+F2` cycle drives in the Left / Right pane (or click the drive pills)
+
 ## Running
 
 ```powershell

@@ -12,7 +12,9 @@ use craft_biz_ui::menu::{Item, Menu};
 use craft_biz_ui::Tone;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
 
+mod commander_keys;
 mod dashboard_page;
+mod live_telemetry;
 mod rename_page;
 mod sync_page;
 mod welcome;
@@ -705,6 +707,10 @@ pub struct WinCraftApp {
     cmd_archive_path: String,
     cmd_archive_dest: String,
     cmd_archive_out: Option<Value>,
+    cmd_active_left: bool,
+    cmd_mkdir_open: bool,
+    cmd_mkdir_name: String,
+    telemetry: live_telemetry::TelemetryHistory,
     view_mode: OutputFormat,
     table_filter: String,
     sort_col: usize,
@@ -874,6 +880,10 @@ impl Default for WinCraftApp {
             cmd_archive_path: String::new(),
             cmd_archive_dest: String::new(),
             cmd_archive_out: None,
+            cmd_active_left: true,
+            cmd_mkdir_open: false,
+            cmd_mkdir_name: String::new(),
+            telemetry: live_telemetry::TelemetryHistory::default(),
             view_mode: OutputFormat::Cards,
             table_filter: String::new(),
             sort_col: 0,
@@ -2900,31 +2910,47 @@ impl WinCraftApp {
             }
         }
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(if left {
-                    if de {
-                        "Linkes Panel"
-                    } else {
-                        "Left pane"
-                    }
-                } else if de {
-                    "Rechtes Panel"
+            let is_active = self.cmd_active_left == left;
+            let title = if left {
+                if de {
+                    "Linkes Panel"
                 } else {
-                    "Right pane"
-                })
-                .strong(),
-            );
+                    "Left pane"
+                }
+            } else if de {
+                "Rechtes Panel"
+            } else {
+                "Right pane"
+            };
             if ui
-                .button(if de { "Hoch" } else { "Up" })
-                .on_hover_text("Parent directory")
+                .selectable_label(is_active, RichText::new(title).strong())
+                .on_hover_text("Click or press Tab to focus this pane")
                 .clicked()
             {
+                self.cmd_active_left = left;
+            }
+            if is_active {
+                ui.label(
+                    RichText::new("[ACTIVE]")
+                        .small()
+                        .strong()
+                        .color(Color32::from_rgb(56, 189, 248)),
+                );
+            }
+            if ui
+                .button(if de { "Hoch" } else { "Up" })
+                .on_hover_text("Parent directory (Backspace)")
+                .clicked()
+            {
+                self.cmd_active_left = left;
                 self.commander_go_up(left);
             }
             if ui.button(if de { "Neu laden" } else { "Reload" }).clicked() {
+                self.cmd_active_left = left;
                 self.commander_load(left);
             }
         });
+        self.render_commander_drive_bar(ui, left);
         ui.horizontal(|ui| {
             if left {
                 ui.add(egui::TextEdit::singleline(&mut self.cmd_left).desired_width(280.0));
@@ -3217,6 +3243,9 @@ impl WinCraftApp {
             self.commander_load(false);
             self.cmd_loaded = true;
         }
+        self.handle_commander_keys(ui.ctx());
+        self.render_far_fkey_bar(ui);
+        self.render_commander_mkdir_bar(ui);
         // Copy queue: one item per frame so the window stays responsive.
         if !self.cmd_queue.is_empty() && self.arm_confirm {
             let (src, dst, label) = self.cmd_queue.remove(0);
@@ -5822,6 +5851,7 @@ impl SuiteApp for WinCraftApp {
     fn view(&mut self, ui: &mut Ui, view: usize, f: &mut Frame) {
         self.page = Page::from_index(view);
         self.lang_de = f.lang_de;
+        self.tick_auto_refresh(ui.ctx());
         if let Some(v) = self.goto.take() {
             f.goto(v);
         }

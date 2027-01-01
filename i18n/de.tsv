@@ -139,3 +139,15 @@ ui	🧹 Reap PID	🧹 PID beenden
 ui	🧹 Reap Rogue PID	🧹 Ausreißer-PID beenden
 ui	🧹 Run Weeder Scan	🧹 Weeder-Scan starten
 ui	🩺 Re-run Doctor	🩺 Doctor erneut ausführen
+ui	Alt+F1 Drive L	Alt+F1 Laufwerk L
+ui	Alt+F2 Drive R	Alt+F2 Laufwerk R
+ui	Cancel	Abbrechen
+ui	Create	Erstellen
+ui	F3 View	F3 Ansehen
+ui	F4 Edit	F4 Bearbeiten
+ui	F5 Copy	F5 Kopieren
+ui	F6 Move	F6 Verschieben
+ui	F7 Mkdir	F7 Neuer Ordner
+ui	F8 Delete	F8 Löschen
+ui	Tab Pane	Tab Panel
+ui	[ACTIVE]	[AKTIV]
