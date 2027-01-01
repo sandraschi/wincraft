@@ -709,6 +709,7 @@ pub struct WinCraftApp {
     cmd_archive_out: Option<Value>,
     cmd_active_left: bool,
     cmd_pane_split: f32,
+    cmd_maximize: bool,
     cmd_mkdir_open: bool,
     cmd_mkdir_name: String,
     telemetry: live_telemetry::TelemetryHistory,
@@ -883,6 +884,7 @@ impl Default for WinCraftApp {
             cmd_archive_out: None,
             cmd_active_left: true,
             cmd_pane_split: 0.5,
+            cmd_maximize: false,
             cmd_mkdir_open: false,
             cmd_mkdir_name: String::new(),
             telemetry: live_telemetry::TelemetryHistory::default(),
@@ -3112,9 +3114,14 @@ impl WinCraftApp {
         let mut clicked_dir: Option<String> = None;
         let mut clicked_sel: Option<String> = None;
         let mut clicked_mark: Option<String> = None;
+        let pane_scroll_h = if self.cmd_maximize {
+            (ui.available_height() - 28.0).max(460.0)
+        } else {
+            250.0
+        };
         egui::ScrollArea::vertical()
             .id_salt(("cmd_pane", left))
-            .max_height(250.0)
+            .max_height(pane_scroll_h)
             .show(ui, |ui| {
                 for e in &entries {
                     let is_sel = sel.as_deref() == Some(e.path.as_str());
@@ -3209,6 +3216,23 @@ impl WinCraftApp {
     /// preview, hex viewer and folder compare.
     fn render_commander_page(&mut self, ui: &mut egui::Ui) {
         let de = self.lang_de;
+        if !self.cmd_loaded {
+            self.commander_load(true);
+            self.commander_load(false);
+            self.cmd_loaded = true;
+        }
+        self.handle_commander_keys(ui.ctx());
+        if self.cmd_maximize {
+            self.render_far_fkey_bar(ui);
+            self.render_commander_mkdir_bar(ui);
+            ui.add_space(4.0);
+            self.render_commander_dual_panes(ui);
+            if !self.cmd_msg.is_empty() {
+                ui.add_space(4.0);
+                ui.label(RichText::new(&self.cmd_msg).monospace().strong());
+            }
+            return;
+        }
         ui.heading(if de { "FAR-Commander" } else { "FAR Commander" });
         ui.label(if de {
             "Zwei Panels, Link-Dialog (Alt+F6), Attribute/Datum, Multi-Rename mit Vorschau, Hex-Ansicht, Ordnervergleich. Ändernde Aktionen brauchen die Confirm-Schranke in der Kopfleiste."
@@ -3240,12 +3264,6 @@ impl WinCraftApp {
                 self.goto_page(Page::Sync);
             }
         });
-        if !self.cmd_loaded {
-            self.commander_load(true);
-            self.commander_load(false);
-            self.cmd_loaded = true;
-        }
-        self.handle_commander_keys(ui.ctx());
         self.render_far_fkey_bar(ui);
         self.render_commander_mkdir_bar(ui);
         // Copy queue: one item per frame so the window stays responsive.
@@ -5867,7 +5885,9 @@ impl SuiteApp for WinCraftApp {
             }
             WelcomeAction::EnterWorkspace | WelcomeAction::None => {}
         }
-        if self.show_kpi_ribbon && self.page != Page::Dashboard {
+        let hide_ribbon =
+            self.page == Page::Dashboard || (self.page == Page::Commander && self.cmd_maximize);
+        if self.show_kpi_ribbon && !hide_ribbon {
             self.render_kpi_ribbon(ui);
             ui.separator();
         }

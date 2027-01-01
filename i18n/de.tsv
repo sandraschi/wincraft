@@ -151,3 +151,5 @@ ui	F7 Mkdir	F7 Neuer Ordner
 ui	F8 Delete	F8 Löschen
 ui	Tab Pane	Tab Panel
 ui	[ACTIVE]	[AKTIV]
+ui	Maximize (F11)	Maximieren (F11)
+ui	Restore (F11)	Wiederherstellen (F11)

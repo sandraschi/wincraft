@@ -116,26 +116,47 @@ impl WinCraftApp {
             return;
         }
 
-        let (tab, down, up, enter, backspace, space_or_ins, f3, f4, f5, f6, f7, f8, alt_f1, alt_f2) =
-            ctx.input(|i| {
-                let alt = i.modifiers.alt;
-                (
-                    i.key_pressed(Key::Tab),
-                    i.key_pressed(Key::ArrowDown),
-                    i.key_pressed(Key::ArrowUp),
-                    i.key_pressed(Key::Enter),
-                    i.key_pressed(Key::Backspace),
-                    i.key_pressed(Key::Space) || i.key_pressed(Key::Insert),
-                    !alt && i.key_pressed(Key::F3),
-                    !alt && i.key_pressed(Key::F4),
-                    !alt && i.key_pressed(Key::F5),
-                    !alt && i.key_pressed(Key::F6),
-                    !alt && i.key_pressed(Key::F7),
-                    !alt && i.key_pressed(Key::F8),
-                    alt && i.key_pressed(Key::F1),
-                    alt && i.key_pressed(Key::F2),
-                )
-            });
+        let (
+            tab,
+            down,
+            up,
+            enter,
+            backspace,
+            space_or_ins,
+            f3,
+            f4,
+            f5,
+            f6,
+            f7,
+            f8,
+            f11,
+            alt_f1,
+            alt_f2,
+        ) = ctx.input(|i| {
+            let alt = i.modifiers.alt;
+            (
+                i.key_pressed(Key::Tab),
+                i.key_pressed(Key::ArrowDown),
+                i.key_pressed(Key::ArrowUp),
+                i.key_pressed(Key::Enter),
+                i.key_pressed(Key::Backspace),
+                i.key_pressed(Key::Space) || i.key_pressed(Key::Insert),
+                !alt && i.key_pressed(Key::F3),
+                !alt && i.key_pressed(Key::F4),
+                !alt && i.key_pressed(Key::F5),
+                !alt && i.key_pressed(Key::F6),
+                !alt && i.key_pressed(Key::F7),
+                !alt && i.key_pressed(Key::F8),
+                !alt && i.key_pressed(Key::F11),
+                alt && i.key_pressed(Key::F1),
+                alt && i.key_pressed(Key::F2),
+            )
+        });
+
+        if f11 {
+            self.cmd_maximize = !self.cmd_maximize;
+            return;
+        }
 
         if alt_f1 {
             self.commander_cycle_drive(true);
@@ -535,6 +556,18 @@ impl WinCraftApp {
             }
             if ui.small_button("Alt+F2 Drive R").clicked() {
                 self.commander_cycle_drive(false);
+            }
+            let max_label = if self.cmd_maximize {
+                "Restore (F11)"
+            } else {
+                "Maximize (F11)"
+            };
+            if ui
+                .selectable_label(self.cmd_maximize, max_label)
+                .on_hover_text("Toggle full-screen classic FAR dual-pane layout (F11)")
+                .clicked()
+            {
+                self.cmd_maximize = !self.cmd_maximize;
             }
         });
     }
